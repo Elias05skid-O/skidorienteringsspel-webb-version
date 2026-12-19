@@ -877,10 +877,13 @@ class Race {
     } else {
       const color = this.effort > 50 ? 'good' : this.effort >= 30 ? 'mid' : 'low';
       extra = `<div class="effort"><b>Kraft: ${this.effort} %</b>${this.touch ? '' : '<span> (Q / E, 1–0)</span>'}
-        <div class="bar"><div class="${color}" style="width:${this.effort}%"></div></div></div>`;
+        <div class="bar"><div class="${color}"></div></div></div>`;
     }
     setHtml(this.infoBox, `<div class="clock">${formatTime(this.skier.raceSeconds)}</div>`
       + lines.map((l, i) => `<div class="${i === 0 ? 'strong' : ''}">${escapeHtml(l)}</div>`).join('') + extra);
+    // The width is set here and not in the HTML: the page's security rules forbid styles written in the HTML.
+    const bar = this.infoBox.querySelector('.bar div');
+    if (bar) bar.style.width = this.effort + '%';
 
     // Split times: a few rows around the current one on small screens.
     const rows = controls.length + 1;

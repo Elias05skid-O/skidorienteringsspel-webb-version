@@ -110,7 +110,7 @@ async function showCourses(skiErg) {
     }
     findCourse.lastDistance = course?.distance;
 
-    fill(lists.category, categories.map((c) => option(c.name, c.key === chosen.category, () => {
+    fill(lists.category, categories.map((c) => option(escapeHtml(c.name), c.key === chosen.category, () => {
       chosen.category = c.key;
       render();
     })));
@@ -127,7 +127,7 @@ async function showCourses(skiErg) {
         }, true)));
     fill(lists.class, catalog.classes.map((name) => {
       const available = event?.classes.some((c) => c.name === name);
-      const button = option(name, name === chosen.className, () => {
+      const button = option(escapeHtml(name), name === chosen.className, () => {
         chosen.className = name;
         render();
       });
