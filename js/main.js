@@ -1,0 +1,280 @@
+// The screens of the game: the start screen, the course list, loading, and the race. As in the Mac game.
+import { loadCatalog, loadCourse } from './course.js';
+import { startRace, SkiingMode, isTouchDevice } from './race.js';
+import { bluetooth, ErgState, BOOST_STEPS, describeBoost, isDemo } from './erg.js';
+import { escapeHtml, paceText } from './format.js';
+
+const app = document.getElementById('app');
+let stopCurrent = null;
+
+/** What the player chose last, kept while moving between the screens. */
+const chosen = { category: null, year: null, event: null, className: null, courseId: null, boost: 0 };
+
+function show(html) {
+  stopCurrent?.();
+  stopCurrent = null;
+  app.innerHTML = html;
+  window.scrollTo(0, 0);
+}
+
+// ---------------------------------------------------------------- start screen
+
+function showStart() {
+  show(`
+    <main class="start">
+      <div class="start-inner">
+        <div class="welcome">Välkommen till</div>
+        <h1>Elias skidorienteringsspel</h1>
+        <div class="question">Hur vill du spela?</div>
+        <button class="btn primary huge" data-mode="game">Spela som spel</button>
+        <button class="btn primary huge" data-mode="skierg">Spela via SkiErg</button>
+      </div>
+    </main>`);
+  app.querySelector('[data-mode=game]').addEventListener('click', () => showCourses(false));
+  app.querySelector('[data-mode=skierg]').addEventListener('click', () => showCourses(true));
+}
+
+// ---------------------------------------------------------------- course list
+
+async function showCourses(skiErg) {
+  show('<main class="loading"><div>Läser in banorna …</div><div class="spinner"></div></main>');
+  let catalog;
+  try {
+    catalog = await loadCatalog();
+  } catch (e) {
+    showProblem('Kunde inte läsa in banorna', e, () => showCourses(skiErg));
+    return;
+  }
+  show(`
+    <main class="select">
+      <header class="select-header">
+        <div>
+          <h2>${skiErg ? 'Välj bana – SkiErg' : 'Välj bana'}</h2>
+          <div class="muted">${skiErg
+            ? 'Välj tävlingstyp, år, tävling, klass och bana, och hur fort det ska gå. Sedan drar du i SkiErgen.'
+            : 'Välj tävlingstyp, år, tävling, klass och bana. Kartan visas bredvid.'}</div>
+        </div>
+        <button class="btn" data-action="back">← Tillbaka</button>
+      </header>
+      <div class="select-body">
+        <section class="choices">
+          <h3>1. Tävlingstyp</h3><div class="row" data-list="category"></div>
+          <h3>2. År</h3><div class="row" data-list="year"></div>
+          <h3>3. Tävling</h3><div class="list" data-list="event"></div>
+          <h3>4. Klass</h3><div class="row" data-list="class"></div>
+          <h3>5. Bana</h3><div class="list" data-list="course"></div>
+        </section>
+        <section class="card preview-card">
+          <div class="preview-title"></div>
+          <div class="muted preview-subtitle"></div>
+          <div class="preview"><img alt="Kartan"></div>
+          <div class="start-area"></div>
+        </section>
+      </div>
+    </main>`);
+  app.querySelector('[data-action=back]').addEventListener('click', showStart);
+  const lists = Object.fromEntries([...app.querySelectorAll('[data-list]')].map((el) => [el.dataset.list, el]));
+  const startArea = app.querySelector('.start-area');
+  if (skiErg) buildErgArea(startArea);
+  else buildModeButtons(startArea);
+
+  const categories = catalog.categories;
+  const firstCategory = categories.find((c) => c.years.length > 0) ?? categories[0];
+  const findCourse = () => {
+    const category = categories.find((c) => c.key === chosen.category);
+    const year = category?.years.find((y) => y.year === chosen.year);
+    const event = year?.events.find((e) => e.title === chosen.event);
+    const cls = event?.classes.find((c) => c.name === chosen.className);
+    return { category, year, event, cls, course: cls?.courses.find((c) => c.id === chosen.courseId) };
+  };
+
+  function render() {
+    if (!categories.some((c) => c.key === chosen.category)) chosen.category = firstCategory.key;
+    let { category, year, event, cls, course } = findCourse();
+    if (!year) {
+      year = category.years[0];
+      chosen.year = year?.year ?? null;
+    }
+    if (!event) {
+      event = year?.events[0];
+      chosen.event = event?.title ?? null;
+    }
+    if (!cls) {
+      cls = event?.classes[0];
+      chosen.className = cls?.name ?? null;
+    }
+    if (!course) {
+      // The same distance as before if the class has it, as in the Mac game.
+      course = cls?.courses.find((c) => c.distance === findCourse.lastDistance) ?? cls?.courses[0];
+      chosen.courseId = course?.id ?? null;
+    }
+    findCourse.lastDistance = course?.distance;
+
+    fill(lists.category, categories.map((c) => option(c.name, c.key === chosen.category, () => {
+      chosen.category = c.key;
+      render();
+    })));
+    fill(lists.year, category.years.length === 0 ? [empty('Inga tävlingar inlagda än')]
+      : category.years.map((y) => option(String(y.year), y.year === chosen.year, () => {
+        chosen.year = y.year;
+        render();
+      })));
+    fill(lists.event, !year ? [empty('Inga tävlingar inlagda än.')]
+      : year.events.map((e) => option(`<b>${escapeHtml(e.title)}</b><small>${escapeHtml(e.description)}</small>`,
+        e.title === chosen.event, () => {
+          chosen.event = e.title;
+          render();
+        }, true)));
+    fill(lists.class, catalog.classes.map((name) => {
+      const available = event?.classes.some((c) => c.name === name);
+      const button = option(name, name === chosen.className, () => {
+        chosen.className = name;
+        render();
+      });
+      button.disabled = !available;
+      return button;
+    }));
+    fill(lists.course, !cls ? [empty(event ? 'Inga banor för klassen.' : 'Välj en tävling först.')]
+      : cls.courses.map((c) => option(`<b>${escapeHtml(c.distance)}</b><small>${escapeHtml(c.roundAndDate)}</small>`,
+        c.id === chosen.courseId, () => {
+          chosen.courseId = c.id;
+          render();
+        }, true)));
+
+    app.querySelector('.preview-title').textContent = course ? course.name : 'Ingen bana vald';
+    app.querySelector('.preview-subtitle').textContent = course ? `${category.name} · ${course.date}` : '';
+    const img = app.querySelector('.preview img');
+    if (course) {
+      const src = `data/courses/${course.id}/preview.jpg`;
+      if (!img.src.endsWith(src)) img.src = src;
+      img.hidden = false;
+      // Start loading the course now, so it is ready, or nearly, when the player presses start.
+      loadCourse(course.id).catch(() => {});
+    } else {
+      img.hidden = true;
+    }
+    startArea.querySelectorAll('[data-start]').forEach((b) => { b.disabled = !course; });
+  }
+
+  function buildModeButtons(area) {
+    area.innerHTML = Object.values(SkiingMode).map((m, i) => `
+      <button class="btn ${i === 0 ? 'primary' : ''} mode" data-start="${m.key}">
+        <b>${m.short}</b><small>${m.description}</small>
+      </button>`).join('');
+    area.classList.add('modes');
+    area.querySelectorAll('[data-start]').forEach((button) => button.addEventListener('click', () => {
+      if (chosen.courseId) play(chosen.courseId, SkiingMode[button.dataset.start], null, () => showCourses(false));
+    }));
+  }
+
+  function buildErgArea(area) {
+    area.innerHTML = `
+      <div class="erg-connection">
+        <div><div class="erg-status"></div><div class="muted erg-detail"></div></div>
+        <button class="btn" data-erg="connect">Anslut SkiErg</button>
+      </div>
+      <div class="boost">
+        <b>Fart på kartan</b>
+        <div class="muted boost-text"></div>
+        <input type="range" min="0" max="${BOOST_STEPS.length - 1}" step="1">
+        <div class="boost-labels"><span>Verklig</span><span>+20 %</span><span>+50 %</span><span>+100 %</span></div>
+      </div>
+      <button class="btn primary wide" data-start="erg">Starta med SkiErg</button>`;
+    const slider = area.querySelector('input');
+    const boostText = area.querySelector('.boost-text');
+    slider.value = String(BOOST_STEPS.indexOf(chosen.boost));
+    const showBoost = () => {
+      chosen.boost = BOOST_STEPS[Number(slider.value)];
+      boostText.textContent = describeBoost(chosen.boost);
+    };
+    slider.addEventListener('input', showBoost);
+    showBoost();
+    const status = area.querySelector('.erg-status');
+    const detail = area.querySelector('.erg-detail');
+    const connect = area.querySelector('[data-erg=connect]');
+    const start = area.querySelector('[data-start]');
+    const refresh = () => {
+      const r = bluetooth.reading();
+      if (bluetooth.state === ErgState.CONNECTED) {
+        status.textContent = '● SkiErg ansluten';
+        status.className = 'erg-status good';
+        detail.textContent = bluetooth.name + (r.metersPerSecond > 0
+          ? ` · ${paceText(r.metersPerSecond)} /500 m` : ' · dra för att se farten');
+      } else if (bluetooth.state === ErgState.CONNECTING) {
+        status.textContent = '○ Ansluter till SkiErgen …';
+        status.className = 'erg-status';
+        detail.textContent = bluetooth.problem ?? bluetooth.name ?? '';
+      } else {
+        status.textContent = `○ Ingen SkiErg ansluten – du åker med ${isTouchDevice() ? 'Drag-knappen' : 'mellanslag'}`;
+        status.className = 'erg-status warn';
+        detail.textContent = bluetooth.problem
+          ?? (bluetooth.supported ? 'Varje tryck är ett drag. Anslut en SkiErg för att åka med den i stället.'
+            : bluetooth.unsupportedText);
+      }
+      connect.textContent = bluetooth.state === ErgState.DISCONNECTED ? 'Anslut SkiErg' : 'Koppla från';
+      connect.hidden = !bluetooth.supported && bluetooth.state === ErgState.DISCONNECTED;
+      start.textContent = bluetooth.state === ErgState.CONNECTED ? 'Starta med SkiErg'
+        : `Starta utan SkiErg (${isTouchDevice() ? 'Drag-knappen' : 'mellanslag'})`;
+    };
+    connect.addEventListener('click', () => {
+      if (bluetooth.state === ErgState.DISCONNECTED) bluetooth.choose();
+      else bluetooth.disconnect();
+    });
+    const unsubscribe = bluetooth.onChange(refresh);
+    stopCurrent = unsubscribe;
+    refresh();
+    start.addEventListener('click', () => {
+      if (chosen.courseId) play(chosen.courseId, SkiingMode.TRAILS, chosen.boost, () => showCourses(true));
+    });
+  }
+
+  render();
+}
+
+function option(html, selected, onClick, twoLines = false) {
+  const button = document.createElement('button');
+  button.className = 'option' + (selected ? ' selected' : '') + (twoLines ? ' two-lines' : '');
+  button.innerHTML = html;
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+function empty(text) {
+  const div = document.createElement('div');
+  div.className = 'empty';
+  div.textContent = text;
+  return div;
+}
+
+function fill(element, children) {
+  element.replaceChildren(...children);
+}
+
+// ---------------------------------------------------------------- the race
+
+async function play(courseId, mode, ergBoost, back) {
+  show('<main class="loading"><div>Läser in kartan …</div><div class="spinner"></div></main>');
+  let course;
+  try {
+    course = await loadCourse(courseId);
+  } catch (e) {
+    showProblem('Kunde inte öppna kartan', e, back);
+    return;
+  }
+  show('');
+  stopCurrent = startRace(app, course, mode, ergBoost, back);
+}
+
+function showProblem(title, error, back) {
+  console.error(error);
+  show(`
+    <main class="loading">
+      <h2>${escapeHtml(title)}</h2>
+      <div class="muted">${escapeHtml(error.message || error)}</div>
+      <button class="btn primary" data-action="back">Försök igen</button>
+    </main>`);
+  app.querySelector('[data-action=back]').addEventListener('click', back);
+}
+
+if (isDemo()) console.info('SkiErg-demo: Anslut SkiErg ger en påhittad SkiErg.');
+showStart();

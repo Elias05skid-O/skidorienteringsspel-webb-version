@@ -1,0 +1,986 @@
+// The race: reads the steering about 60 times a second, works out how fast the skier goes on the trail and
+// slope they are on, moves them and draws the map. A port of RaceController.java and RaceView.java.
+//
+// On a computer it is played as the Mac game: the keyboard and the mouse. On a touch screen:
+//   Fri åkning:    tap the map where to ski, as with the mouse.
+//   Följ spåren:   tap the left, right, top or bottom part of the screen for left, right, straight on and
+//                  turn around (the arrow keys), and the Åk/Stanna button (the space bar).
+//   SkiErg:        as Följ spåren; without a SkiErg the Drag button is one pull (the space bar).
+// Buttons on the screen set the tempo and the effort (+/− and Q/E on the keyboard).
+import { Skier } from './skier.js';
+import { RaceProgress } from './raceProgress.js';
+import { TrailFollower, Turn, Stop, angleBetween } from './trailFollower.js';
+import { TrailType } from './course.js';
+import { KeyboardErg, ErgAverage, NO_READING, ErgState, bluetooth } from './erg.js';
+import { formatTime, paceText, escapeHtml } from './format.js';
+
+export const SkiingMode = {
+  FREE: { key: 'FREE', short: 'Fri åkning', description: 'gena där du vill', speedFactor: 1.0 },
+  TRAILS: { key: 'TRAILS', short: 'Följ spåren', description: 'välj väg i korsningarna', speedFactor: 1.5 },
+};
+
+const TEMPOS = [1, 2, 4, 8, 16];
+const DEFAULT_TEMPO_INDEX = 2;
+const MAX_FRAME_SECONDS = 0.1;
+const START_TRAIL_DISTANCE = 60;
+const TURN_PIXELS = 4;
+const NORMAL_EFFORT = 50;
+const EFFORT_STEP = 10;
+const START_ERG_SPEED = 0.5;
+const ARRIVED_PIXELS = 1.5;
+
+// The camera, as in RaceView.java.
+const MIN_ZOOM = 0.3;
+const MAX_ZOOM = 4;
+const FOLLOW_ZOOM = 1.5;
+const LEG_SHARE = 0.6;
+const FREE_SHARE_X = 0.38;
+const FREE_SHARE_Y = 0.36;
+const READ_AHEAD_SHARE = 0.35;
+const READ_AHEAD_WIDTH = 0.7;
+const READ_AHEAD_HEIGHT = 0.7;
+const CAMERA_SECONDS = 0.35;
+const TOAST_SECONDS = 3;
+
+const TAIL = [225, 30, 45];
+const NEXT = [230, 40, 40];
+const DONE = [20, 160, 70];
+const COURSE = 'rgb(177, 97, 254)';
+const rgba = (c, a) => `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
+
+/** A tap that moves less than this, in screen pixels, is a tap and not a pinch or a drag. */
+const TAP_MOVE = 12;
+
+const now = () => performance.now() / 1000;
+
+/** True on phones and tablets: the screen is touched, not clicked. */
+export function isTouchDevice() {
+  return matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches;
+}
+
+/**
+ * Starts a race in the element.
+ * @param root the element to fill
+ * @param course the loaded course
+ * @param mode SkiingMode.FREE or SkiingMode.TRAILS
+ * @param ergBoost the SkiErg boost in percent, or null when not skied with the SkiErg
+ * @param onBack called when the player wants to choose another course
+ * @returns a function that stops the race
+ */
+export function startRace(root, course, mode, ergBoost, onBack) {
+  return new Race(root, course, ergBoost != null ? SkiingMode.TRAILS : mode, ergBoost, onBack).stop;
+}
+
+class Race {
+  constructor(root, course, mode, ergBoost, onBack) {
+    this.course = course;
+    this.layout = course.layout;
+    this.mode = mode;
+    this.erg = ergBoost != null ? { boost: ergBoost, factor: 1 + ergBoost / 100 } : null;
+    this.onBack = onBack;
+    this.touch = isTouchDevice();
+    this.tempoIndex = DEFAULT_TEMPO_INDEX;
+    this.pressed = new Set();
+    this.userZoom = 1;
+    this.cameraPlaced = false;
+    this.shownPunches = 0;
+    this.toast = null;
+    this.toastUntil = 0;
+    this.ergAverage = new ErgAverage();
+    this.ergWasConnected = null;
+    this.running = true;
+    this.stop = () => this.close();
+
+    this.buildDom(root);
+    this.startOver();
+    // For automatic tests: ?test in the address makes the race reachable from the console.
+    if (new URLSearchParams(location.search).has('test')) window.race = this;
+    this.bindInput();
+    this.updateHelp();
+    this.lastFrame = now();
+    this.frame = requestAnimationFrame(() => this.tick());
+  }
+
+  // ---------------------------------------------------------------- the screen
+
+  buildDom(root) {
+    const touchClass = this.touch ? ' touch' : '';
+    root.innerHTML = `
+      <div class="race${touchClass}">
+        <header class="race-header">
+          <div class="race-titles">
+            <div class="race-title">${escapeHtml(this.course.name)}</div>
+            <div class="race-subtitle">${escapeHtml(this.course.subtitle)}</div>
+          </div>
+          <div class="race-header-buttons">
+            <button class="btn" data-action="restart" title="Börja om (R)">↺<span class="long"> Börja om</span></button>
+            <button class="btn" data-action="back" title="Välj en annan bana (Esc)">←<span class="long"> Välj en annan bana</span><span class="short"> Banor</span></button>
+          </div>
+        </header>
+        <div class="race-map">
+          <canvas></canvas>
+          <div class="panel info"></div>
+          <div class="panel splits"></div>
+          <div class="toast hidden"></div>
+          <div class="notice hidden"></div>
+          <div class="help"></div>
+          <div class="zones hidden">
+            <span class="zone-hint left">◀</span><span class="zone-hint right">▶</span>
+            <span class="zone-hint up">▲</span><span class="zone-hint down">▼</span>
+          </div>
+          <div class="touch-controls"></div>
+          <div class="result hidden"></div>
+        </div>
+      </div>`;
+    this.root = root.querySelector('.race');
+    this.mapBox = root.querySelector('.race-map');
+    this.canvas = root.querySelector('canvas');
+    this.g = this.canvas.getContext('2d');
+    this.infoBox = root.querySelector('.info');
+    this.splitsBox = root.querySelector('.splits');
+    this.toastBox = root.querySelector('.toast');
+    this.noticeBox = root.querySelector('.notice');
+    this.helpBox = root.querySelector('.help');
+    this.resultBox = root.querySelector('.result');
+    this.zones = root.querySelector('.zones');
+    this.touchControls = root.querySelector('.touch-controls');
+    root.querySelector('[data-action=back]').addEventListener('click', () => this.back());
+    root.querySelector('[data-action=restart]').addEventListener('click', () => this.startOver());
+    this.buildTouchControls();
+    this.resize();
+  }
+
+  /** The buttons for phones and tablets: tempo and effort, and Åk/Stanna or Drag. */
+  buildTouchControls() {
+    const box = this.touchControls;
+    const parts = [];
+    if (this.mode === SkiingMode.TRAILS && !this.erg) {
+      parts.push('<button class="btn big go" data-touch="go">Åk</button>');
+    }
+    if (this.erg) {
+      parts.push('<button class="btn big go" data-touch="pull">Drag</button>');
+    }
+    if (!this.erg) {
+      parts.push(`<div class="stepper"><span>Kraft</span><button class="btn" data-touch="effort-">−</button>
+        <b data-value="effort"></b><button class="btn" data-touch="effort+">+</button></div>`);
+      parts.push(`<div class="stepper"><span>Tempo</span><button class="btn" data-touch="tempo-">−</button>
+        <b data-value="tempo"></b><button class="btn" data-touch="tempo+">+</button></div>`);
+    }
+    box.innerHTML = parts.join('');
+    // pointerdown, not click: a pull or a choice must come at once, and a fast series of taps must all count.
+    box.querySelectorAll('[data-touch]').forEach((button) => {
+      button.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        switch (button.dataset.touch) {
+          case 'go': this.stopOrGo(); break;
+          case 'pull': this.stopOrGo(); break;
+          case 'effort-': this.changeEffort(-EFFORT_STEP); break;
+          case 'effort+': this.changeEffort(EFFORT_STEP); break;
+          case 'tempo-': this.slower(); break;
+          case 'tempo+': this.faster(); break;
+          default:
+        }
+      });
+    });
+    box.addEventListener('pointerdown', (e) => e.stopPropagation());
+  }
+
+  resize() {
+    const ratio = window.devicePixelRatio || 1;
+    const w = this.mapBox.clientWidth;
+    const h = this.mapBox.clientHeight;
+    this.width = w;
+    this.height = h;
+    this.canvas.width = Math.round(w * ratio);
+    this.canvas.height = Math.round(h * ratio);
+    this.canvas.style.width = w + 'px';
+    this.canvas.style.height = h + 'px';
+    this.ratio = ratio;
+  }
+
+  close() {
+    this.running = false;
+    cancelAnimationFrame(this.frame);
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
+    window.removeEventListener('resize', this.onResize);
+    this.unsubscribe?.();
+  }
+
+  back() {
+    this.close();
+    this.onBack();
+  }
+
+  // ---------------------------------------------------------------- input
+
+  bindInput() {
+    this.onKeyDown = (e) => this.keyDown(e);
+    this.onKeyUp = (e) => this.pressed.delete(e.code);
+    this.onBlur = () => this.pressed.clear();
+    this.onResize = () => this.resize();
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
+    window.addEventListener('resize', this.onResize);
+    this.unsubscribe = bluetooth.onChange(() => this.updateHelp());
+
+    // Mouse: a click on the map skis there. Touch: a tap, by the mode; two fingers zoom.
+    const pointers = new Map();
+    let pinch = null;
+    let tap = null;
+    const canvas = this.canvas;
+    canvas.addEventListener('pointerdown', (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+      if (e.pointerType === 'mouse') {
+        if (e.button === 0) this.mapClicked(e.offsetX, e.offsetY);
+        return;
+      }
+      if (pointers.size === 1) {
+        tap = { id: e.pointerId, x: e.offsetX, y: e.offsetY, time: now() };
+      } else if (pointers.size === 2) {
+        tap = null;
+        const [a, b] = [...pointers.values()];
+        pinch = { distance: Math.hypot(a.x - b.x, a.y - b.y), zoom: this.userZoom };
+      }
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+      if (tap && tap.id === e.pointerId && Math.hypot(e.offsetX - tap.x, e.offsetY - tap.y) > TAP_MOVE) tap = null;
+      if (pinch && pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        this.userZoom = clamp(pinch.zoom * d / Math.max(1, pinch.distance), 0.3, 4);
+      }
+    });
+    const end = (e) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) pinch = null;
+      if (e.type === 'pointerup' && tap && tap.id === e.pointerId) this.tapped(tap.x, tap.y);
+      if (tap && tap.id === e.pointerId) tap = null;
+    };
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const rotation = e.deltaY / (e.deltaMode === 1 ? 3 : 100);
+      this.userZoom = clamp(this.userZoom * Math.pow(1.15, -rotation), 0.3, 4);
+    }, { passive: false });
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  keyDown(e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const first = !this.pressed.has(e.code);
+    this.pressed.add(e.code);
+    if (first) {
+      switch (e.code) {
+        case 'Space': this.stopOrGo(); break;
+        case 'ArrowLeft': case 'KeyA': this.directionPressed(-1, 0); break;
+        case 'ArrowRight': case 'KeyD': this.directionPressed(1, 0); break;
+        case 'ArrowUp': case 'KeyW': this.directionPressed(0, -1); break;
+        case 'ArrowDown': case 'KeyS': this.directionPressed(0, 1); break;
+        case 'KeyR': this.startOver(); break;
+        case 'Escape': this.back(); return;
+        default:
+      }
+    }
+    // Q and E repeat while held down; 1–9 and 0 set the effort directly.
+    if (e.code === 'KeyQ') this.changeEffort(-EFFORT_STEP);
+    else if (e.code === 'KeyE') this.changeEffort(EFFORT_STEP);
+    else if (/^(Digit|Numpad)[1-9]$/.test(e.code)) this.setEffort(Number(e.code.slice(-1)) * 10);
+    else if (e.code === 'Digit0' || e.code === 'Numpad0') this.setEffort(100);
+    // + and − sit on different keys on different keyboards: look at the character.
+    if (e.key === '+' || e.code === 'NumpadAdd') this.faster();
+    else if (e.key === '-' || e.code === 'NumpadSubtract') this.slower();
+    if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+  }
+
+  held(...codes) {
+    return codes.some((c) => this.pressed.has(c)) ? 1 : 0;
+  }
+
+  /** A tap on a touch screen: where to ski in the free mode, a way to go in the other modes. */
+  tapped(x, y) {
+    if (this.mode === SkiingMode.FREE) {
+      this.mapClicked(x, y);
+      return;
+    }
+    // The screen is split corner to corner into four parts: left, right, top and bottom.
+    const dx = (x - this.width / 2) / this.width;
+    const dy = (y - this.height / 2) / this.height;
+    let zone;
+    if (Math.abs(dx) > Math.abs(dy)) zone = dx < 0 ? 'left' : 'right';
+    else zone = dy < 0 ? 'up' : 'down';
+    this.flashZone(zone);
+    if (zone === 'left') this.directionPressed(-1, 0);
+    else if (zone === 'right') this.directionPressed(1, 0);
+    else if (zone === 'up') this.directionPressed(0, -1);
+    else this.directionPressed(0, 1);
+  }
+
+  flashZone(zone) {
+    const hint = this.zones.querySelector('.' + zone);
+    hint.classList.remove('flash');
+    void hint.offsetWidth;
+    hint.classList.add('flash');
+  }
+
+  mapClicked(screenX, screenY) {
+    if (this.mode === SkiingMode.TRAILS || this.finished) return;
+    const p = this.screenToMap(screenX, screenY);
+    if (!p) return;
+    this.clickTarget = { x: clamp(p.x, 0, this.course.width - 1), y: clamp(p.y, 0, this.course.height - 1) };
+    if (!this.erg) this.started = true;
+  }
+
+  faster() {
+    this.tempoIndex = Math.min(TEMPOS.length - 1, this.tempoIndex + 1);
+  }
+
+  slower() {
+    this.tempoIndex = Math.max(0, this.tempoIndex - 1);
+  }
+
+  setEffort(percent) {
+    if (this.erg) return;
+    this.effort = clamp(percent, 0, 100);
+  }
+
+  changeEffort(step) {
+    this.setEffort(this.effort + step);
+  }
+
+  stopOrGo() {
+    if (this.erg) {
+      // With a SkiErg connected, only pulling moves the skier.
+      if (!this.ergConnected()) this.keyboardErg.pull(now());
+      return;
+    }
+    if (this.mode !== SkiingMode.TRAILS || this.finished) return;
+    this.going = !this.going;
+    this.started = true;
+  }
+
+  directionPressed(dx, dy) {
+    if (this.mode !== SkiingMode.TRAILS || this.finished) return;
+    if (dx < 0) this.follower.plan(Turn.LEFT);
+    else if (dx > 0) this.follower.plan(Turn.RIGHT);
+    else if (dy < 0) this.follower.plan(Turn.STRAIGHT);
+    else if (dy > 0) {
+      this.trailHeading += Math.PI;
+      this.follower.turnAround();
+      this.trailStop = Stop.NONE;
+    }
+  }
+
+  // ---------------------------------------------------------------- the race
+
+  get finished() {
+    return this.progress.finished;
+  }
+
+  startOver() {
+    const heading = this.layout.startHeading;
+    let start = this.layout.start;
+    this.follower = new TrailFollower(this.course.graph);
+    this.trailStop = Stop.NONE;
+    if (this.mode === SkiingMode.TRAILS) {
+      const onTrail = this.follower.start(start, heading);
+      if (onTrail && Math.hypot(onTrail.position.x - start.x, onTrail.position.y - start.y) <= START_TRAIL_DISTANCE) {
+        start = onTrail.position;
+      }
+    }
+    this.skier = new Skier(start, heading);
+    this.progress = new RaceProgress(this.layout, this.course.punchShare);
+    this.trailHeading = heading;
+    this.keyboardErg = new KeyboardErg();
+    this.ergReading = NO_READING;
+    this.ergAverage.clear();
+    this.effort = NORMAL_EFFORT;
+    this.clickTarget = null;
+    this.going = false;
+    this.started = false;
+    this.grade = NaN;
+    this.trail = TrailType.NONE;
+    this.shownPunches = 0;
+    this.toast = null;
+    this.cameraPlaced = false;
+    this.resultShown = false;
+    this.resultBox.classList.add('hidden');
+  }
+
+  tick() {
+    if (!this.running) return;
+    const t = now();
+    const seconds = Math.min(MAX_FRAME_SECONDS, t - this.lastFrame) * this.tempo();
+    this.lastFrame = t;
+    const at = this.skier.position;
+    const trail = this.course.trailAt(at.x, at.y);
+    let grade;
+    if (this.erg) grade = this.skiWithErg(at, seconds, t);
+    else if (this.mode === SkiingMode.TRAILS) grade = this.skiAlongTrail(at, trail, seconds);
+    else grade = this.skiFreely(at, trail, seconds);
+    if (this.started && !this.finished) this.progress.update(at, this.skier.position, this.skier.raceSeconds);
+    this.trail = trail;
+    this.grade = grade;
+    this.draw();
+    this.frame = requestAnimationFrame(() => this.tick());
+  }
+
+  tempo() {
+    return this.erg ? 1 : TEMPOS[this.tempoIndex];
+  }
+
+  skiFreely(at, trail, seconds) {
+    // The keys follow the screen, and the map may be turned: turn the direction onto the map.
+    const keyX = this.held('ArrowRight', 'KeyD') - this.held('ArrowLeft', 'KeyA');
+    const keyY = this.held('ArrowDown', 'KeyS') - this.held('ArrowUp', 'KeyW');
+    const turn = this.cameraTurn || 0;
+    let dirX = keyX * Math.cos(turn) - keyY * Math.sin(turn);
+    let dirY = keyX * Math.sin(turn) + keyY * Math.cos(turn);
+    if (keyX !== 0 || keyY !== 0) {
+      this.clickTarget = null;
+      this.started = true;
+    } else if (this.clickTarget) {
+      const dx = this.clickTarget.x - at.x;
+      const dy = this.clickTarget.y - at.y;
+      const distance = Math.hypot(dx, dy);
+      dirX = distance > 0 ? dx / distance : 0;
+      dirY = distance > 0 ? dy / distance : 0;
+    } else {
+      dirX = 0;
+      dirY = 0;
+    }
+    const grade = this.gradeAt(at, dirX, dirY);
+    if (this.started && !this.finished) {
+      this.skier.advance(dirX, dirY, this.speed(trail, grade), seconds, this.course.metersPerPixel,
+        this.course.width, this.course.height);
+      if (this.clickTarget && passed(at, this.skier.position, this.clickTarget)) {
+        // There: stop on the spot, as in a game where you click to walk.
+        this.skier.moveTo(this.clickTarget, this.skier.heading, 0);
+        this.skier.halt();
+        this.clickTarget = null;
+      }
+    }
+    return grade;
+  }
+
+  skiWithErg(at, seconds, t) {
+    if (this.ergConnected()) {
+      this.ergReading = this.ergAverage.add(t, bluetooth.reading());
+    } else {
+      this.ergAverage.clear();
+      this.ergReading = this.keyboardErg.read(t);
+    }
+    if (!this.started && this.ergReading.metersPerSecond >= START_ERG_SPEED) {
+      this.started = true;
+      this.going = true;
+    }
+    const kmh = this.ergReading.metersPerSecond * this.erg.factor * 3.6;
+    return this.followTrail(at, seconds, this.skier.holdSpeed(kmh, seconds, this.course.metersPerPixel));
+  }
+
+  ergConnected() {
+    return bluetooth.state === ErgState.CONNECTED;
+  }
+
+  skiAlongTrail(at, trail, seconds) {
+    const grade = this.gradeAt(at, Math.sin(this.trailHeading), -Math.cos(this.trailHeading));
+    if (!this.started || this.finished) return grade;
+    // Gaps in the trail lines (under the purple course lines) count as narrow trail.
+    const ground = trail === TrailType.NONE ? TrailType.NARROW : trail;
+    const pixels = this.skier.changeSpeed(this.going ? this.speed(ground, grade) : 0, seconds,
+      this.course.metersPerPixel);
+    return this.followTrail(at, seconds, pixels);
+  }
+
+  followTrail(at, seconds, pixels) {
+    const grade = this.gradeAt(at, Math.sin(this.trailHeading), -Math.cos(this.trailHeading));
+    if (!this.started || this.finished) return grade;
+    const step = this.follower.advance(pixels);
+    if (step === null) {
+      this.skier.halt();
+      this.skier.moveTo(at, this.trailHeading, seconds);
+      return grade;
+    }
+    this.trailStop = step.stop;
+    if (this.trailStop !== Stop.NONE) this.skier.halt();
+    // The arrow turns smoothly; the position follows the trail exactly.
+    const moved = Math.max(pixels, 0.3);
+    const turn = angleBetween(this.trailHeading, step.heading);
+    if (this.trailStop === Stop.NONE || Math.abs(turn) < Math.PI / 2) {
+      this.trailHeading += turn * (1 - Math.exp(-moved / TURN_PIXELS));
+    }
+    this.skier.moveTo(step.position, this.trailHeading, seconds);
+    return grade;
+  }
+
+  speed(trail, grade) {
+    return this.course.speedKmh(trail, Number.isNaN(grade) ? 0 : grade) * this.mode.speedFactor
+      * this.effort / NORMAL_EFFORT;
+  }
+
+  gradeAt(at, dirX, dirY) {
+    if (this.course.elevation == null) return NaN;
+    let dx = dirX;
+    let dy = dirY;
+    if (dx === 0 && dy === 0) {
+      dx = Math.sin(this.skier.heading);
+      dy = -Math.cos(this.skier.heading);
+    }
+    return this.course.gradeAt(at.x, at.y, dx, dy);
+  }
+
+  // ---------------------------------------------------------------- texts
+
+  /** The help at the bottom: one text before the start and one during the race. */
+  updateHelp() {
+    const touch = this.touch;
+    if (this.erg) {
+      const connected = this.ergConnected();
+      if (this.ergWasConnected === connected) return;
+      this.ergWasConnected = connected;
+      const keys = touch
+        ? 'Tryck vänster / höger del av skärmen för väg i nästa korsning  ·  övre = rakt fram  ·  nedre = vänd'
+        : 'A / ← vänster och D / → höger i nästa korsning  ·  W / ↑ rakt fram  ·  S / ↓ vänd  ·  R börja om';
+      const pull = touch ? 'Drag-knappen' : 'mellanslag';
+      this.help = connected
+        ? ['SkiErg ansluten – dra i SkiErgen för att börja  ·  ta kontrollerna i ordning',
+          'Dra i SkiErgen för att åka  ·  ' + keys]
+        : [`INGEN SKIERG ANSLUTEN – tryck på ${pull} för att åka (varje tryck = ett drag)`,
+          `Ingen SkiErg: ${pull} = ett drag  ·  ` + keys];
+    } else if (this.mode === SkiingMode.TRAILS) {
+      this.help = touch
+        ? ['Tryck på Åk för att börja  ·  ta kontrollerna i ordning',
+          'Tryck vänster / höger del av skärmen för väg i nästa korsning  ·  övre = rakt fram  ·  nedre = vänd']
+        : ['Tryck på mellanslag för att börja åka  ·  ta kontrollerna i ordning',
+          'Mellanslag stanna/åk  ·  ← → välj väg i nästa korsning  ·  ↑ rakt fram  ·  ↓ vänd  ·  '
+            + 'Q / E fart  ·  + / − tempo  ·  R börja om'];
+    } else {
+      this.help = touch
+        ? ['Tryck på kartan dit du vill åka  ·  ta kontrollerna i ordning',
+          'Tryck på kartan dit du vill åka  ·  nyp med två fingrar för att zooma']
+        : ['Klicka på kartan dit du vill åka, eller tryck på en piltangent  ·  ta kontrollerna i ordning',
+          'Styr: klicka på kartan eller piltangenterna / W A S D  ·  Q / E fart  ·  + / − tempo  ·  '
+            + 'R börja om  ·  scrolla för zoom'];
+    }
+  }
+
+  notice() {
+    if (this.mode !== SkiingMode.TRAILS || !this.started || this.finished) return '';
+    const touch = this.touch;
+    if (!this.going) return touch ? 'Stannad – tryck på Åk för att åka vidare' : 'Stannad – tryck på mellanslag för att åka vidare';
+    switch (this.trailStop) {
+      case Stop.TRAIL_ENDS:
+        return touch ? 'Spåret tar slut – tryck på nedre delen av skärmen för att vända'
+          : 'Spåret tar slut – tryck ↓ eller S för att vända';
+      case Stop.CHOOSE_WAY:
+        return touch ? 'Korsning – tryck på vänster eller höger del av skärmen' : 'Korsning – välj ← vänster eller → höger';
+      default:
+        return this.follower.planned === Turn.NONE ? '' : 'Nästa korsning: ' + this.follower.planned.name;
+    }
+  }
+
+  ergText() {
+    if (!this.erg) return null;
+    const real = this.ergConnected();
+    const r = this.ergReading;
+    const rate = r.strokesPerMinute > 0 ? ` · ${Math.round(r.strokesPerMinute)} drag/min` : '';
+    const boost = this.erg.boost === 0 ? '' : ` (+${this.erg.boost} %)`;
+    return [(real ? 'SkiErg ' : 'Ingen SkiErg – drag ') + paceText(r.metersPerSecond) + ' /500 m' + rate,
+      'På kartan ' + paceText(r.metersPerSecond * this.erg.factor) + ' /500 m' + boost];
+  }
+
+  // ---------------------------------------------------------------- drawing
+
+  draw() {
+    if (this.mapBox.clientWidth !== this.width || this.mapBox.clientHeight !== this.height) this.resize();
+    if (this.touch) {
+      const controlsHeight = this.touchControls.offsetHeight;
+      if (controlsHeight !== this.controlsHeight) {
+        this.controlsHeight = controlsHeight;
+        this.root.style.setProperty('--controls', controlsHeight + 'px');
+      }
+    }
+    const punches = this.progress.punchTimes;
+    if (punches.length > this.shownPunches && !this.finished) {
+      const index = punches.length - 1;
+      const previous = index === 0 ? 0 : punches[index - 1];
+      this.toast = `Kontroll ${punches.length}   ${formatTime(punches[index])}   (sträcka ${formatTime(punches[index] - previous)})`;
+      this.toastUntil = now() + TOAST_SECONDS;
+    }
+    this.shownPunches = punches.length;
+
+    this.moveCamera();
+    const g = this.g;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = 'rgb(235, 243, 250)';
+    g.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    g.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+    g.save();
+    this.applyCamera(g);
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(this.course.map, 0, 0);
+    this.drawCourse(g);
+    g.restore();
+    if (this.layout.joinedLegs.size > 0) this.drawNumbers(g);
+    this.drawTail(g);
+    if (this.clickTarget) this.drawMoveTarget(g, this.mapToScreen(this.clickTarget));
+    this.drawArrow(g, this.mapToScreen(this.skier.position), this.skier.heading - this.cameraTurn);
+    this.drawPanels();
+  }
+
+  /** From map pixels to the screen (CSS pixels). */
+  applyCamera(g) {
+    g.translate(this.width / 2, this.height / 2);
+    g.scale(this.cameraZoom, this.cameraZoom);
+    g.rotate(-this.cameraTurn);
+    g.translate(-this.cameraX, -this.cameraY);
+  }
+
+  mapToScreen(p) {
+    const dx = (p.x - this.cameraX) * this.cameraZoom;
+    const dy = (p.y - this.cameraY) * this.cameraZoom;
+    const c = Math.cos(-this.cameraTurn);
+    const s = Math.sin(-this.cameraTurn);
+    return { x: this.width / 2 + dx * c - dy * s, y: this.height / 2 + dx * s + dy * c };
+  }
+
+  screenToMap(x, y) {
+    if (!this.cameraZoom) return null;
+    const dx = (x - this.width / 2) / this.cameraZoom;
+    const dy = (y - this.height / 2) / this.cameraZoom;
+    const c = Math.cos(this.cameraTurn);
+    const s = Math.sin(this.cameraTurn);
+    return { x: this.cameraX + dx * c - dy * s, y: this.cameraY + dx * s + dy * c };
+  }
+
+  moveCamera() {
+    const target = this.cameraTarget();
+    const t = now();
+    if (!this.cameraPlaced) {
+      [this.cameraX, this.cameraY, this.cameraTurn, this.cameraZoom] = target;
+      this.cameraPlaced = true;
+    } else {
+      const seconds = Math.min(0.1, t - this.cameraTime);
+      const step = 1 - Math.exp(-seconds / CAMERA_SECONDS);
+      this.cameraX += (target[0] - this.cameraX) * step;
+      this.cameraY += (target[1] - this.cameraY) * step;
+      const turn = target[2] - this.cameraTurn;
+      this.cameraTurn += Math.atan2(Math.sin(turn), Math.cos(turn)) * step;
+      this.cameraZoom += (target[3] - this.cameraZoom) * step;
+    }
+    this.cameraTime = t;
+  }
+
+  /** The middle of the current leg, turned so the leg points up and zoomed to fit, as in RaceView.java. */
+  cameraTarget() {
+    const skier = this.skier.position;
+    const { controls, finish, controlRadius } = this.layout;
+    const W = this.width;
+    const H = this.height;
+    const leg = Math.min(this.progress.punchTimes.length, controls.length);
+    const from = leg === 0 ? this.layout.start : controls[leg - 1];
+    const to = leg < controls.length ? controls[leg] : finish;
+    const length = Math.max(distance(from, to), controlRadius * 4);
+    const turn = Math.atan2(to.x - from.x, from.y - to.y);
+    const fit = Math.min(H * LEG_SHARE / length, W * 0.9 / length);
+    let zoom = clamp(fit * this.userZoom, MIN_ZOOM, MAX_ZOOM);
+    let x = (from.x + to.x) / 2;
+    let y = (from.y + to.y) / 2;
+    const cos = Math.cos(turn);
+    const sin = Math.sin(turn);
+
+    const after = leg < controls.length - 1 ? controls[leg + 1] : leg === controls.length - 1 ? finish : null;
+    const readAhead = Math.max(length * READ_AHEAD_SHARE, controlRadius * 4);
+    const blend = after === null ? 0 : 1 - Math.min(1, distance(skier, to) / readAhead);
+    if (blend > 0) {
+      let minRight = Infinity;
+      let maxRight = -Infinity;
+      let minDown = Infinity;
+      let maxDown = -Infinity;
+      for (const p of [skier, to, after]) {
+        const r = p.x * cos + p.y * sin;
+        const d = -p.x * sin + p.y * cos;
+        minRight = Math.min(minRight, r);
+        maxRight = Math.max(maxRight, r);
+        minDown = Math.min(minDown, d);
+        maxDown = Math.max(maxDown, d);
+      }
+      const pad = controlRadius * 3;
+      const boxWidth = maxRight - minRight + 2 * pad;
+      const boxHeight = maxDown - minDown + 2 * pad;
+      let boxZoom = Math.min(W * READ_AHEAD_WIDTH / boxWidth, H * READ_AHEAD_HEIGHT / boxHeight);
+      boxZoom = Math.max(MIN_ZOOM, Math.min(zoom, boxZoom * this.userZoom));
+      const middleRight = (minRight + maxRight) / 2;
+      const middleDown = (minDown + maxDown) / 2;
+      const boxX = middleRight * cos - middleDown * sin;
+      const boxY = middleRight * sin + middleDown * cos;
+      const eased = blend * blend * (3 - 2 * blend);
+      x += (boxX - x) * eased;
+      y += (boxY - y) * eased;
+      zoom += (boxZoom - zoom) * eased;
+    }
+
+    const dx = skier.x - x;
+    const dy = skier.y - y;
+    const right = dx * cos + dy * sin;
+    const down = -dx * sin + dy * cos;
+    const freeRight = W * FREE_SHARE_X / zoom;
+    const freeDown = H * FREE_SHARE_Y / zoom;
+    const moveRight = right - clamp(right, -freeRight, freeRight);
+    const moveDown = down - clamp(down, -freeDown, freeDown);
+    x += moveRight * cos - moveDown * sin;
+    y += moveRight * sin + moveDown * cos;
+    return [x, y, turn, zoom];
+  }
+
+  drawCourse(g) {
+    const { controls, finish, controlRadius, finishRadius, joinedLegs } = this.layout;
+    const stops = [...controls, finish];
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.lineWidth = 3;
+    g.strokeStyle = COURSE;
+    for (const leg of joinedLegs) {
+      const from = leg === 0 ? this.layout.start : stops[leg - 1];
+      const to = stops[leg];
+      const fromGap = (leg === 0 ? controlRadius * 1.3 : controlRadius) + 4;
+      const toGap = (leg === stops.length - 1 ? finishRadius : controlRadius) + 4;
+      const length = distance(from, to);
+      if (length > fromGap + toGap) {
+        const ux = (to.x - from.x) / length;
+        const uy = (to.y - from.y) / length;
+        g.beginPath();
+        g.moveTo(from.x + ux * fromGap, from.y + uy * fromGap);
+        g.lineTo(to.x - ux * toGap, to.y - uy * toGap);
+        g.stroke();
+      }
+    }
+    const taken = Math.min(this.progress.punchTimes.length, stops.length);
+    g.lineWidth = 5;
+    g.strokeStyle = rgba(DONE, 150 / 255);
+    for (let i = 0; i < taken; i++) {
+      const r = (i === controls.length ? finishRadius : controlRadius) + 3;
+      circle(g, stops[i], r);
+    }
+    if (!this.finished) {
+      const p = stops[taken];
+      const pulse = 0.5 + 0.5 * Math.sin(now() * 2 * Math.PI);
+      const base = taken === controls.length ? finishRadius : controlRadius;
+      g.lineWidth = 4;
+      g.strokeStyle = rgba(NEXT, (140 + 100 * pulse) / 255);
+      circle(g, p, base + 5 + 3 * pulse);
+      g.lineWidth = 1.5;
+      g.strokeStyle = rgba(NEXT, 200 / 255);
+      circle(g, p, base * this.course.punchShare);
+    }
+  }
+
+  /** New control numbers when controls outside the map were left out, upright on the screen. */
+  drawNumbers(g) {
+    const { controls, controlRadius } = this.layout;
+    g.font = 'bold 15px system-ui, sans-serif';
+    g.textBaseline = 'top';
+    const offset = controlRadius * this.cameraZoom * 0.75;
+    controls.forEach((c, i) => {
+      const text = String(i + 1);
+      const w = g.measureText(text).width + 8;
+      const h = 19;
+      const on = this.mapToScreen(c);
+      const x = Math.round(on.x + offset);
+      const y = Math.round(on.y + offset);
+      g.fillStyle = 'white';
+      roundRect(g, x, y, w, h, 4);
+      g.fill();
+      g.strokeStyle = 'rgb(124, 68, 178)';
+      g.lineWidth = 1;
+      g.stroke();
+      g.fillStyle = 'rgb(124, 68, 178)';
+      g.fillText(text, x + 4, y + 2);
+    });
+  }
+
+  drawTail(g) {
+    const tail = this.skier.tailPoints().map((p) => this.mapToScreen(p));
+    g.lineWidth = 4.5;
+    g.lineCap = 'round';
+    for (let i = 1; i < tail.length; i++) {
+      g.strokeStyle = rgba(TAIL, (40 + 200 * i / tail.length) / 255);
+      g.beginPath();
+      g.moveTo(tail[i - 1].x, tail[i - 1].y);
+      g.lineTo(tail[i].x, tail[i].y);
+      g.stroke();
+    }
+  }
+
+  drawMoveTarget(g, p) {
+    const r = 9 * (1 + 0.15 * Math.sin(now() * 1e9 / 1.5e8));
+    g.lineWidth = 3;
+    g.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+    circle(g, p, r);
+    g.lineWidth = 2;
+    g.strokeStyle = 'rgb(20, 170, 90)';
+    circle(g, p, r);
+    g.beginPath();
+    g.moveTo(p.x - 4, p.y - 4);
+    g.lineTo(p.x + 4, p.y + 4);
+    g.moveTo(p.x - 4, p.y + 4);
+    g.lineTo(p.x + 4, p.y - 4);
+    g.stroke();
+  }
+
+  drawArrow(g, at, heading) {
+    g.save();
+    g.translate(at.x, at.y);
+    g.rotate(heading);
+    g.beginPath();
+    g.moveTo(0, -14);
+    g.lineTo(9, 10);
+    g.lineTo(0, 5);
+    g.lineTo(-9, 10);
+    g.closePath();
+    g.lineWidth = 2.5;
+    g.lineJoin = 'round';
+    g.strokeStyle = 'white';
+    g.stroke();
+    g.fillStyle = rgba(TAIL, 1);
+    g.fill();
+    g.restore();
+  }
+
+  /** The boxes over the map: time and speed, split times, help, messages and the result. */
+  drawPanels() {
+    const { controls } = this.layout;
+    const punches = this.progress.punchTimes;
+    const next = punches.length;
+    const grade = Number.isNaN(this.grade) ? 'okänd (ingen höjddata)'
+      : `${this.grade >= 0 ? '+' : ''}${Math.round(this.grade)} %`.replace('+-', '-');
+    const lines = [
+      this.finished ? 'I mål!' : next < controls.length ? `Nästa: kontroll ${next + 1} av ${controls.length}` : 'Nästa: mål',
+      `Fart: ${(this.finished ? 0 : this.skier.speedKmh).toFixed(1)} km/h`,
+      `Underlag: ${this.trail.name}`,
+      `Lutning: ${grade}`,
+      `Tempo: ${this.tempo()}× verklig tid`,
+      this.erg ? (this.ergConnected() ? 'Fart från SkiErgen' : 'Ingen SkiErg – fart från drag') : this.course.speeds.source,
+    ];
+    const erg = this.ergText();
+    let extra;
+    if (erg) {
+      extra = `<div class="erg-lines"><b>${escapeHtml(erg[0])}</b><b>${escapeHtml(erg[1])}</b></div>`;
+    } else {
+      const color = this.effort > 50 ? 'good' : this.effort >= 30 ? 'mid' : 'low';
+      extra = `<div class="effort"><b>Kraft: ${this.effort} %</b>${this.touch ? '' : '<span> (Q / E, 1–0)</span>'}
+        <div class="bar"><div class="${color}" style="width:${this.effort}%"></div></div></div>`;
+    }
+    setHtml(this.infoBox, `<div class="clock">${formatTime(this.skier.raceSeconds)}</div>`
+      + lines.map((l, i) => `<div class="${i === 0 ? 'strong' : ''}">${escapeHtml(l)}</div>`).join('') + extra);
+
+    // Split times: a few rows around the current one on small screens.
+    const rows = controls.length + 1;
+    const current = this.finished ? -1 : punches.length;
+    const fits = Math.floor((this.height - (this.touch ? 260 : 140)) / 21);
+    const visible = Math.max(3, Math.min(rows, this.touch ? Math.min(5, fits) : fits));
+    let first = 0;
+    if (rows > visible) {
+      const focus = current < 0 ? rows - 1 : current;
+      first = Math.max(0, Math.min(rows - visible, focus - Math.floor(visible / 2)));
+    }
+    let splits = '<div class="splits-head"><b>Sträcktider</b><span>sträcka</span><span>total</span></div>';
+    for (let row = first; row < first + visible; row++) {
+      let name = row < controls.length ? `<span class="long">Kontroll </span><span class="short">K</span>${row + 1}` : 'Mål';
+      let split = '–';
+      let total = '–';
+      let cls = 'todo';
+      if (row < punches.length) {
+        split = formatTime(punches[row] - (row === 0 ? 0 : punches[row - 1]));
+        total = formatTime(punches[row]);
+        cls = 'done';
+      } else if (row === current) {
+        split = formatTime(this.skier.raceSeconds - (row === 0 ? 0 : punches[row - 1]));
+        total = formatTime(this.skier.raceSeconds);
+        cls = 'current';
+        name = '→ ' + name;
+      }
+      splits += `<div class="split ${cls}"><span>${name}</span><span>${split}</span><span>${total}</span></div>`;
+    }
+    setHtml(this.splitsBox, splits);
+
+    const toastText = this.toast && now() < this.toastUntil && !this.finished ? this.toast : '';
+    setHtml(this.toastBox, escapeHtml(toastText));
+    this.toastBox.classList.toggle('hidden', !toastText);
+
+    const notice = this.finished ? '' : this.notice();
+    setHtml(this.noticeBox, escapeHtml(notice));
+    this.noticeBox.classList.toggle('hidden', !notice);
+
+    const help = this.started ? this.help[1] : this.help[0];
+    setHtml(this.helpBox, escapeHtml(help));
+    this.helpBox.classList.toggle('strong', !this.started);
+    this.helpBox.classList.toggle('hidden', this.touch && this.started);
+
+    this.zones.classList.toggle('hidden', !(this.touch && this.mode === SkiingMode.TRAILS) || this.finished);
+    const effortValue = this.touchControls.querySelector('[data-value=effort]');
+    if (effortValue) setHtml(effortValue, `${this.effort} %`);
+    const tempoValue = this.touchControls.querySelector('[data-value=tempo]');
+    if (tempoValue) setHtml(tempoValue, `${this.tempo()}×`);
+    const go = this.touchControls.querySelector('[data-touch=go]');
+    if (go) setHtml(go, this.going ? 'Stanna' : 'Åk');
+    const pull = this.touchControls.querySelector('[data-touch=pull]');
+    if (pull) pull.classList.toggle('hidden', this.ergConnected());
+
+    if (this.finished && !this.resultShown) this.showResult();
+  }
+
+  showResult() {
+    this.resultShown = true;
+    const time = this.progress.punchTimes[this.progress.punchTimes.length - 1];
+    this.resultBox.innerHTML = `
+      <div class="result-card">
+        <div class="result-title">Mål!</div>
+        <div class="result-time">${formatTime(time)}</div>
+        <div>${this.layout.controls.length} kontroller tagna i rätt ordning</div>
+        <div class="result-buttons">
+          <button class="btn primary" data-result="again">Åk igen${this.touch ? '' : ' (R)'}</button>
+          <button class="btn" data-result="back">Välj en annan bana${this.touch ? '' : ' (Esc)'}</button>
+        </div>
+      </div>`;
+    this.resultBox.querySelector('[data-result=again]').addEventListener('click', () => this.startOver());
+    this.resultBox.querySelector('[data-result=back]').addEventListener('click', () => this.back());
+    this.resultBox.classList.remove('hidden');
+  }
+}
+
+function passed(from, to, target) {
+  const step = Math.hypot(to.x - from.x, to.y - from.y);
+  const left = Math.hypot(target.x - from.x, target.y - from.y);
+  return left <= ARRIVED_PIXELS || (step > 0 && step >= left);
+}
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+function circle(g, p, r) {
+  g.beginPath();
+  g.arc(p.x, p.y, Math.max(0, r), 0, 2 * Math.PI);
+  g.stroke();
+}
+
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.roundRect(x, y, w, h, r);
+}
+
+/** Sets the HTML only when it changed, so the page does not redo its layout every frame. */
+function setHtml(element, html) {
+  if (element._html !== html) {
+    element._html = html;
+    element.innerHTML = html;
+  }
+}
