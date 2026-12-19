@@ -18,7 +18,8 @@ python3 -m http.server 8000
 **Pekskärm**
 - *Fri åkning*: tryck på kartan dit du vill åka.
 - *Följ spåren* och *SkiErg*: tryck på vänster/höger del av skärmen för vänster/höger i nästa korsning, övre delen = rakt fram, nedre = vänd. Knappen *Åk/Stanna* ersätter mellanslag; i SkiErg-läget utan SkiErg är *Drag* ett drag.
-- Farten räknas ut automatiskt av underlag och lutning, som på datorn. Knapparna *Kraft −/+* och *Tempo −/+* ändrar den. Nyp med två fingrar för att zooma.
+- Farten räknas ut automatiskt av underlag och lutning, som på datorn. Knappen *Fart −/+* (10–100 %, start 50 %) ändrar kraft och tempo på en gång: 10 % är kraft 10 % och tempo 2×, 100 % är kraft 100 % och tempo 16×. Nyp med två fingrar för att zooma.
+- Ingen meddelanderuta i mitten av skärmen: pilarna vid kanterna visar var man trycker.
 
 ## SkiErg
 

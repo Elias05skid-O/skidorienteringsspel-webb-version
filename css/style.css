@@ -44,10 +44,10 @@ h1, h2, h3 { margin: 0; }
   user-select: none;
   -webkit-user-select: none;
 }
-.btn:hover:not(:disabled) { background: var(--hover); }
+
 .btn:disabled { opacity: 0.45; cursor: default; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-.btn.primary:hover:not(:disabled) { background: var(--accent-dark); }
+
 .btn.huge { width: min(460px, 100%); height: 92px; font-size: 26px; }
 .btn.wide { width: 100%; height: 52px; font-size: 17px; }
 
@@ -63,11 +63,19 @@ h1, h2, h3 { margin: 0; }
   text-align: center;
   touch-action: manipulation;
 }
-.option:hover:not(:disabled) { background: var(--hover); }
+
 .option.selected { background: var(--accent); border-color: var(--accent); color: #fff; }
 .option:disabled { opacity: 0.4; cursor: default; }
 .option.two-lines { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; }
 .option small { font-weight: 400; font-size: 12px; opacity: 0.85; }
+
+/* Hover colours only with a mouse: on a touch screen a button would keep them after a tap. */
+@media (hover: hover) {
+  .btn:hover:not(:disabled) { background: var(--hover); }
+  .btn.primary:hover:not(:disabled), .btn.go:hover:not(:disabled) { background: var(--accent-dark); }
+  .option:hover:not(:disabled):not(.selected) { background: var(--hover); }
+}
+.btn:active:not(:disabled) { filter: brightness(0.92); }
 
 /* ---------------------------------------------------------------- start screen */
 
@@ -151,7 +159,7 @@ h1, h2, h3 { margin: 0; }
 }
 .info { left: 16px; top: 16px; width: 280px; padding: 10px 14px 14px; line-height: 20px; }
 .info .clock { font-size: 30px; font-weight: 700; color: var(--title); line-height: 40px; }
-.info .strong { font-weight: 700; }
+.info .line-next { font-weight: 700; }
 .effort, .erg-lines { margin-top: 6px; color: var(--title); }
 .erg-lines b { display: block; }
 .effort span { color: var(--muted); font-size: 12px; }
@@ -230,7 +238,7 @@ h1, h2, h3 { margin: 0; }
   .race-header .btn { padding: 7px 10px; font-size: 13px; }
   .info { left: 8px; top: 8px; width: 168px; padding: 6px 9px 8px; font-size: 11px; line-height: 15px; }
   .info .clock { font-size: 22px; line-height: 28px; }
-  .info > div:nth-child(4), .info > div:nth-child(5), .info > div:nth-child(7) { display: none; }
+  .info .line-ground, .info .line-slope, .info .line-source { display: none; }
   .effort span { display: none; }
   .splits { right: 8px; top: 8px; width: 160px; padding: 6px 9px; font-size: 11px; }
   .splits-head, .split { grid-template-columns: 1fr 44px 46px; }

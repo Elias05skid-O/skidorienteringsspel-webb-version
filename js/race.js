@@ -6,7 +6,9 @@
 //   Följ spåren:   tap the left, right, top or bottom part of the screen for left, right, straight on and
 //                  turn around (the arrow keys), and the Åk/Stanna button (the space bar).
 //   SkiErg:        as Följ spåren; without a SkiErg the Drag button is one pull (the space bar).
-// Buttons on the screen set the tempo and the effort (+/− and Q/E on the keyboard).
+// On a touch screen one Fart button, 10–100 %, sets both the effort and the tempo of the computer: 10 % is
+// effort 10 % at tempo 2×, 100 % is effort 100 % at tempo 16×, and it starts at 50 %. There is no message box
+// in the middle of the screen: it was in the way.
 import { Skier } from './skier.js';
 import { RaceProgress } from './raceProgress.js';
 import { TrailFollower, Turn, Stop, angleBetween } from './trailFollower.js';
@@ -26,6 +28,10 @@ const START_TRAIL_DISTANCE = 60;
 const TURN_PIXELS = 4;
 const NORMAL_EFFORT = 50;
 const EFFORT_STEP = 10;
+/** The touch screen's Fart: from effort 10 % at tempo 2× to effort 100 % at tempo 16×. */
+const TOUCH_MIN = 10;
+const TOUCH_SLOWEST_TEMPO = 2;
+const TOUCH_FASTEST_TEMPO = 16;
 const START_ERG_SPEED = 0.5;
 const ARRIVED_PIXELS = 1.5;
 
@@ -150,7 +156,7 @@ class Race {
     this.resize();
   }
 
-  /** The buttons for phones and tablets: tempo and effort, and Åk/Stanna or Drag. */
+  /** The buttons for phones and tablets: Fart, and Åk/Stanna or Drag. */
   buildTouchControls() {
     const box = this.touchControls;
     const parts = [];
@@ -161,10 +167,8 @@ class Race {
       parts.push('<button class="btn big go" data-touch="pull">Drag</button>');
     }
     if (!this.erg) {
-      parts.push(`<div class="stepper"><span>Kraft</span><button class="btn" data-touch="effort-">−</button>
+      parts.push(`<div class="stepper"><span>Fart</span><button class="btn" data-touch="effort-">−</button>
         <b data-value="effort"></b><button class="btn" data-touch="effort+">+</button></div>`);
-      parts.push(`<div class="stepper"><span>Tempo</span><button class="btn" data-touch="tempo-">−</button>
-        <b data-value="tempo"></b><button class="btn" data-touch="tempo+">+</button></div>`);
     }
     box.innerHTML = parts.join('');
     // pointerdown, not click: a pull or a choice must come at once, and a fast series of taps must all count.
@@ -177,8 +181,6 @@ class Race {
           case 'pull': this.stopOrGo(); break;
           case 'effort-': this.changeEffort(-EFFORT_STEP); break;
           case 'effort+': this.changeEffort(EFFORT_STEP); break;
-          case 'tempo-': this.slower(); break;
-          case 'tempo+': this.faster(); break;
           default:
         }
       });
@@ -348,7 +350,7 @@ class Race {
 
   setEffort(percent) {
     if (this.erg) return;
-    this.effort = clamp(percent, 0, 100);
+    this.effort = clamp(percent, this.touch ? TOUCH_MIN : 0, 100);
   }
 
   changeEffort(step) {
@@ -433,7 +435,13 @@ class Race {
   }
 
   tempo() {
-    return this.erg ? 1 : TEMPOS[this.tempoIndex];
+    if (this.erg) return 1;
+    if (this.touch) {
+      // Evenly in steps: each 10 % up goes the same share faster, from 2× at 10 % to 16× at 100 %.
+      const share = (this.effort - TOUCH_MIN) / (100 - TOUCH_MIN);
+      return TOUCH_SLOWEST_TEMPO * (TOUCH_FASTEST_TEMPO / TOUCH_SLOWEST_TEMPO) ** share;
+    }
+    return TEMPOS[this.tempoIndex];
   }
 
   skiFreely(at, trail, seconds) {
@@ -862,25 +870,29 @@ class Race {
     const next = punches.length;
     const grade = Number.isNaN(this.grade) ? 'okänd (ingen höjddata)'
       : `${this.grade >= 0 ? '+' : ''}${Math.round(this.grade)} %`.replace('+-', '-');
+    // Each line has a name, so that small screens can leave some out (see style.css).
     const lines = [
-      this.finished ? 'I mål!' : next < controls.length ? `Nästa: kontroll ${next + 1} av ${controls.length}` : 'Nästa: mål',
-      `Fart: ${(this.finished ? 0 : this.skier.speedKmh).toFixed(1)} km/h`,
-      `Underlag: ${this.trail.name}`,
-      `Lutning: ${grade}`,
-      `Tempo: ${this.tempo()}× verklig tid`,
-      this.erg ? (this.ergConnected() ? 'Fart från SkiErgen' : 'Ingen SkiErg – fart från drag') : this.course.speeds.source,
-    ];
+      ['next', this.finished ? 'I mål!' : next < controls.length ? `Nästa: kontroll ${next + 1} av ${controls.length}` : 'Nästa: mål'],
+      ['speed', `Fart: ${(this.finished ? 0 : this.skier.speedKmh).toFixed(1)} km/h`],
+      ['ground', `Underlag: ${this.trail.name}`],
+      ['slope', `Lutning: ${grade}`],
+      ['tempo', this.touch && !this.erg ? null : `Tempo: ${this.tempo()}× verklig tid`],
+      ['source', this.erg ? (this.ergConnected() ? 'Fart från SkiErgen' : 'Ingen SkiErg – fart från drag') : this.course.speeds.source],
+    ].filter(([, text]) => text !== null);
     const erg = this.ergText();
     let extra;
     if (erg) {
       extra = `<div class="erg-lines"><b>${escapeHtml(erg[0])}</b><b>${escapeHtml(erg[1])}</b></div>`;
+    } else if (this.touch) {
+      // The Fart button at the bottom shows the percent already.
+      extra = '';
     } else {
       const color = this.effort > 50 ? 'good' : this.effort >= 30 ? 'mid' : 'low';
       extra = `<div class="effort"><b>Kraft: ${this.effort} %</b>${this.touch ? '' : '<span> (Q / E, 1–0)</span>'}
         <div class="bar"><div class="${color}"></div></div></div>`;
     }
     setHtml(this.infoBox, `<div class="clock">${formatTime(this.skier.raceSeconds)}</div>`
-      + lines.map((l, i) => `<div class="${i === 0 ? 'strong' : ''}">${escapeHtml(l)}</div>`).join('') + extra);
+      + lines.map(([name, text]) => `<div class="line-${name}">${escapeHtml(text)}</div>`).join('') + extra);
     // The width is set here and not in the HTML: the page's security rules forbid styles written in the HTML.
     const bar = this.infoBox.querySelector('.bar div');
     if (bar) bar.style.width = this.effort + '%';
@@ -919,7 +931,7 @@ class Race {
     setHtml(this.toastBox, escapeHtml(toastText));
     this.toastBox.classList.toggle('hidden', !toastText);
 
-    const notice = this.finished ? '' : this.notice();
+    const notice = this.finished || this.touch ? '' : this.notice();
     setHtml(this.noticeBox, escapeHtml(notice));
     this.noticeBox.classList.toggle('hidden', !notice);
 
@@ -931,8 +943,6 @@ class Race {
     this.zones.classList.toggle('hidden', !(this.touch && this.mode === SkiingMode.TRAILS) || this.finished);
     const effortValue = this.touchControls.querySelector('[data-value=effort]');
     if (effortValue) setHtml(effortValue, `${this.effort} %`);
-    const tempoValue = this.touchControls.querySelector('[data-value=tempo]');
-    if (tempoValue) setHtml(tempoValue, `${this.tempo()}×`);
     const go = this.touchControls.querySelector('[data-touch=go]');
     if (go) setHtml(go, this.going ? 'Stanna' : 'Åk');
     const pull = this.touchControls.querySelector('[data-touch=pull]');
