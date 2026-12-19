@@ -634,7 +634,13 @@ class Race {
     this.applyCamera(g);
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
-    g.drawImage(this.course.map, 0, 0);
+    // Zoomed in, the sharper map is drawn over the same area; zoomed out, the ordinary one is enough.
+    const detail = this.course.detail;
+    if (detail && this.cameraZoom * this.ratio > 1.1) {
+      g.drawImage(detail, 0, 0, this.course.width, this.course.height);
+    } else {
+      g.drawImage(this.course.map, 0, 0);
+    }
     this.drawCourse(g);
     g.restore();
     if (this.layout.joinedLegs.size > 0) this.drawNumbers(g);

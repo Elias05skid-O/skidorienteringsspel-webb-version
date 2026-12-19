@@ -177,7 +177,7 @@ async function showCourses(skiErg) {
         <b>Fart på kartan</b>
         <div class="muted boost-text"></div>
         <input type="range" min="0" max="${BOOST_STEPS.length - 1}" step="1">
-        <div class="boost-labels"><span>Verklig</span><span>+20 %</span><span>+50 %</span><span>+100 %</span></div>
+        <div class="boost-labels"><span>Verklig</span><span>+100 %</span><span>+200 %</span><span>+300 %</span></div>
       </div>
       <button class="btn primary wide" data-start="erg">Starta med SkiErg</button>`;
     const slider = area.querySelector('input');

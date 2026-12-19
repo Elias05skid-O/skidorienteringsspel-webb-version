@@ -35,7 +35,12 @@ async function load(id) {
   const [data, map, trails] = await Promise.all([
     fetchJson(base + 'course.json'), loadImage(base + 'map.png'), loadImage(base + 'trails.png'),
   ]);
-  return new Course(data, map, readTrails(trails, data.width, data.height));
+  const course = new Course(data, map, readTrails(trails, data.width, data.height));
+  // The sharper map for zooming in is larger: the game starts without it and uses it once it has come.
+  if (data.detail) {
+    loadImage(base + data.detail).then((image) => { course.detail = image; }).catch(() => {});
+  }
+  return course;
 }
 
 async function fetchJson(url) {
@@ -88,6 +93,8 @@ export class Course {
     this.elevation = data.elevation;
     this.graph = new TrailGraph(data.graph);
     this.map = map;
+    /** A sharper copy of the map with more pixels, for zooming in, once it has been loaded; else null. */
+    this.detail = null;
     this.trailTypes = trailTypes;
   }
 
