@@ -15,6 +15,8 @@ const FORK_APART = rad(6);
 const STRAIGHT_ON = rad(50);
 const DIRECTION_LENGTH = 12;
 const HEADING_LENGTH = 5;
+/** How far along to look to tell which of two trails leaving in the same direction is the left one. */
+const LATER_LENGTH = 30;
 
 export const Turn = {
   NONE: { name: '–' },
@@ -153,7 +155,8 @@ export class TrailFollower {
           const ahead = this.alongTrail(e, fwd, SAME_TRAIL_ALONG)[1];
           const twin = options.some((o) => dist(o.ahead, ahead) <= SAME_TRAIL);
           if (!twin) {
-            options.push({ edge: e, forward: fwd, relative: angleBetween(arriving, leaving), via, ahead });
+            const later = angleBetween(arriving, this.direction(e, fwd, LATER_LENGTH));
+            options.push({ edge: e, forward: fwd, relative: angleBetween(arriving, leaving), later, via, ahead });
           }
         }
       }
@@ -224,7 +227,7 @@ export class TrailFollower {
   choose(options) {
     if (options.length === 0) return null;
     if (options.length === 1) return options[0];
-    const byRelative = [...options].sort((a, b) => a.relative - b.relative);
+    const byRelative = [...options].sort((a, b) => a.relative - b.relative || a.later - b.later);
     const leftmost = byRelative[0];
     const rightmost = byRelative[byRelative.length - 1];
     const minAbs = (list) => list.reduce((best, o) => (Math.abs(o.relative) < Math.abs(best.relative) ? o : best));
@@ -233,11 +236,18 @@ export class TrailFollower {
     const waiting = this.stopped === Stop.CHOOSE_WAY;
     const fork = byRelative.length === 2 && Math.abs(leftmost.relative) <= FORK
       && Math.abs(rightmost.relative) <= FORK && rightmost.relative - leftmost.relative >= FORK_APART;
+    // Two trails that both go on ahead, close in direction, are neither clearly left nor right: then right
+    // takes the one to the right of the trail straight on, so that every trail out of every junction can be
+    // chosen, and the same for left.
+    const rightAhead = rightmost !== straightest && Math.abs(rightmost.relative) <= FORK
+      && Math.abs(straightest.relative) <= FORK;
+    const leftAhead = leftmost !== straightest && Math.abs(leftmost.relative) <= FORK
+      && Math.abs(straightest.relative) <= FORK;
     let chosen = null;
     if (this.planned === Turn.RIGHT
-      && (waiting || fork || isRight(rightmost, byRelative[byRelative.length - 2]))) {
+      && (waiting || fork || rightAhead || isRight(rightmost, byRelative[byRelative.length - 2]))) {
       chosen = rightmost;
-    } else if (this.planned === Turn.LEFT && (waiting || fork || isLeft(leftmost, byRelative[1]))) {
+    } else if (this.planned === Turn.LEFT && (waiting || fork || leftAhead || isLeft(leftmost, byRelative[1]))) {
       chosen = leftmost;
     } else if (this.planned === Turn.STRAIGHT) {
       chosen = straight;
