@@ -363,3 +363,70 @@ h1, h2, h3 { margin: 0; }
 .menu-options { display: flex; flex-direction: column; gap: 10px; }
 .btn.menu-option { height: 56px; font-size: 20px; }
 .menu-hint { font-size: 14px; margin-top: 8px; }
+
+/* ---------------------------------------------------------------- the ☰ menu in the corner */
+
+/* With the menu in the corner the header goes: the map gets the whole screen. */
+.race.with-corner-menu .race-header { display: none; }
+.race.with-corner-menu .splits { top: 64px; }
+.corner-button {
+  position: absolute; right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top));
+  width: 46px; height: 46px; padding: 0; font-size: 22px; z-index: 5; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+.corner-menu {
+  position: absolute; right: max(10px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 54px);
+  z-index: 5; display: flex; flex-direction: column; gap: 6px; padding: 8px; min-width: 200px;
+  background: var(--background); border-radius: var(--radius); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+}
+.corner-menu .btn { height: 46px; font-size: 16px; }
+.corner-menu.hidden { display: none; }
+
+/* ---------------------------------------------------------------- Spela flera på håll */
+
+.start-inner.remote { gap: 10px; }
+.remote .field { display: flex; flex-direction: column; gap: 4px; text-align: left; width: 100%; margin-top: 14px; }
+.remote .field span { font-size: 14px; color: var(--muted); }
+.remote .field input {
+  height: 52px; border-radius: var(--radius); border: 1.5px solid var(--border); padding: 0 14px;
+  font: inherit; font-size: 20px; color: var(--title); background: var(--card);
+}
+.remote .field input.code { text-transform: uppercase; letter-spacing: 0.3em; font-weight: 700; text-align: center; }
+.remote .btn.choice:first-of-type { margin-top: 10px; }
+.remote .or { margin-top: 6px; }
+.remote-message {
+  background: rgb(255, 240, 225); color: rgb(150, 60, 0); border-radius: var(--radius); padding: 10px 14px; margin-top: 10px;
+}
+.remote-message.hidden { display: none; }
+.room-code { font-size: 64px; font-weight: 800; letter-spacing: 0.2em; color: var(--title); line-height: 1.1; }
+.btn.share { height: 42px; padding: 0 16px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.room-course { margin-top: 14px; font-size: 17px; }
+.room-players { list-style: none; padding: 0; margin: 12px 0 4px; width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.room-players li {
+  display: flex; align-items: center; gap: 10px; background: var(--card); border: 1.5px solid var(--border);
+  border-radius: var(--radius); padding: 10px 14px; font-size: 18px; text-align: left;
+}
+.room-players .dot { width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0; }
+.room-status { font-size: 15px; margin-bottom: 10px; }
+
+.online-game { position: fixed; inset: 0; }
+.online-race { position: absolute; inset: 0; }
+.online-race .race { position: absolute; }
+.online-board {
+  position: absolute; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 4;
+  max-width: calc(100% - 140px); display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px;
+  background: rgba(255, 255, 255, 0.9); border-radius: var(--radius); padding: 6px 12px; font-size: 13px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); pointer-events: none;
+}
+.online-board:empty { display: none; }
+.online-board .behind { color: var(--muted); }
+.online-banner {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 4;
+  font-size: min(30vw, 200px); font-weight: 800; color: var(--title); text-shadow: 0 0 24px #fff, 0 0 8px #fff;
+  pointer-events: none;
+}
+.online-banner.hidden { display: none; }
+/* The leaderboard sits at the top in the middle: the boxes go below it on narrow screens. */
+@media (max-width: 760px) {
+  .online-game .info { top: 62px; }
+  .online-game .race.with-corner-menu .splits { top: 62px; }
+}

@@ -16,6 +16,8 @@ import { TrailFollower, Turn, Stop, angleBetween } from './trailFollower.js';
 import { TrailType } from './course.js';
 import { KeyboardErg, ErgAverage, NO_READING, ErgState, bluetooth } from './erg.js';
 import { formatTime, paceText, escapeHtml } from './format.js';
+import { STANDARD_PROFILE, profileFactor } from './profile.js';
+import { SpeedEffects } from './effects.js';
 
 export const SkiingMode = {
   FREE: { key: 'FREE', short: 'Fri åkning', description: 'gena där du vill', speedFactor: 1.0 },
@@ -91,7 +93,21 @@ export function startRace(root, course, mode, ergBoost, onBack) {
  * @returns the race, with waitAtStart(), go(), setPaused(), status(), showOthers(), setHelp() and close()
  */
 export function startPlayerRace(root, course, player) {
-  return new Race(root, course, SkiingMode.FREE, null, () => {}, player);
+  return new Race(root, course, SkiingMode.FREE, null, () => {}, { player, managed: true, color: player.color,
+    resultHint: 'Vänta på de andra  ·  ☰ = meny' });
+}
+
+/**
+ * Starts one player's race against others on their own devices: the free mode, steered as when playing alone
+ * (the stick on a touch screen, the keys or the mouse on a computer), with the same speed for everyone. The
+ * race waits at the start until go(); a menu in the corner holds what the game offers.
+ * @param root the element to fill
+ * @param course the loaded course
+ * @param options { color: [r, g, b], menuItems: [{ label, action }], profile, onPunch(index), resultHint }
+ * @returns the race, with waitAtStart(), go(), status(), showOthers(), setHelp(), addSpeedEffect() and close()
+ */
+export function startOnlineRace(root, course, options) {
+  return new Race(root, course, SkiingMode.FREE, null, () => {}, { ...options, managed: true });
 }
 
 /** With a game controller: how fast the right stick turns the map, at most, in radians per real second. */
@@ -105,18 +121,36 @@ const BOOST_FACTOR = 1.5;
 /** How see-through the other players are on the map: 1 is solid. */
 const OTHERS_ALPHA = 0.45;
 
+/**
+ * One race on one map.
+ * options (all optional):
+ *   player      a game controller player, for one part of a split screen (see startPlayerRace)
+ *   managed     the start is given from outside (waitAtStart/go), with the same speed for everyone and no
+ *               restart or other course from inside the race
+ *   color       the arrow's colour, [r, g, b]
+ *   menuItems   [{ label, action }] for the ☰ menu in the corner
+ *   profile     what the skier is good at (see profile.js)
+ *   onPunch     called with the control's index when one is taken
+ *   resultHint  the last line of the result box, for a managed race
+ */
 class Race {
-  constructor(root, course, mode, ergBoost, onBack, player = null) {
+  constructor(root, course, mode, ergBoost, onBack, options = {}) {
     this.course = course;
     this.layout = course.layout;
     this.mode = mode;
     this.erg = ergBoost != null ? { boost: ergBoost, factor: 1 + ergBoost / 100 } : null;
     this.onBack = onBack;
-    this.player = player;
+    this.options = options;
+    this.player = options.player ?? null;
+    this.managed = !!options.managed;
+    this.color = options.color ?? TAIL;
+    this.profile = options.profile ?? STANDARD_PROFILE;
+    this.effects = new SpeedEffects();
     this.others = [];
     this.paused = false;
     this.waitingForStart = false;
-    this.touch = !player && isTouchDevice();
+    this.touch = !this.player && isTouchDevice();
+    this.menuItems = this.cornerMenuItems();
     this.tempoIndex = DEFAULT_TEMPO_INDEX;
     this.pressed = new Set();
     /** The touch stick, from -1 to 1 each way on the screen, or null when it is let go. */
@@ -136,7 +170,7 @@ class Race {
     // For automatic tests: ?test in the address makes the race reachable from the console.
     if (new URLSearchParams(location.search).has('test')) window.race = this;
     this.bindInput();
-    if (player) this.help = ['', ''];
+    if (this.player) this.help = ['', ''];
     else this.updateHelp();
     this.lastFrame = now();
     this.frame = requestAnimationFrame(() => this.tick());
@@ -145,10 +179,12 @@ class Race {
   // ---------------------------------------------------------------- the screen
 
   buildDom(root) {
-    const touchClass = this.touch ? ' touch' : '';
     const player = this.player;
+    // On a touch screen, and against others, the map gets the whole screen: the ☰ menu replaces the header.
+    const classes = ['race', this.touch ? 'touch' : '', player ? 'player-race' : '',
+      this.menuItems ? 'with-corner-menu' : ''].filter(Boolean).join(' ');
     root.innerHTML = `
-      <div class="race${touchClass}${player ? ' player-race' : ''}">
+      <div class="${classes}">
         ${player ? `<header class="player-bar"><b>${escapeHtml(player.name)}</b><span class="player-detail"></span></header>` : ''}
         <header class="race-header">
           <div class="race-titles">
@@ -173,6 +209,9 @@ class Race {
           </div>
           <div class="touch-controls"></div>
           <div class="result hidden"></div>
+          ${this.menuItems ? `<button class="btn corner-button" aria-label="Meny">☰</button>
+            <div class="corner-menu hidden">${this.menuItems.map((item, i) => `
+              <button class="btn" data-menu="${i}">${escapeHtml(item.label)}</button>`).join('')}</div>` : ''}
         </div>
       </div>`;
     this.root = root.querySelector('.race');
@@ -187,6 +226,7 @@ class Race {
     this.resultBox = root.querySelector('.result');
     this.zones = root.querySelector('.zones');
     this.touchControls = root.querySelector('.touch-controls');
+    if (this.menuItems) this.bindCornerMenu();
     if (player) {
       // The colour is set here and not in the HTML: the page's security rules forbid styles written there.
       this.root.querySelector('.player-bar').style.background = rgba(player.color, 1);
@@ -197,6 +237,35 @@ class Race {
     root.querySelector('[data-action=restart]').addEventListener('click', () => this.startOver());
     this.buildTouchControls();
     this.resize();
+  }
+
+  /** What the ☰ menu in the corner holds, or null for no menu (then the header has the buttons). */
+  cornerMenuItems() {
+    let items = this.options.menuItems ?? null;
+    if (!items && this.touch && !this.managed) {
+      items = [{ label: 'Börja om', action: () => this.startOver() },
+        { label: 'Välj en annan bana', action: () => this.back() }];
+    }
+    if (items && this.touch && document.fullscreenEnabled) {
+      items = [...items, { label: 'Helskärm av/på', action: () => toggleFullscreen() }];
+    }
+    return items;
+  }
+
+  bindCornerMenu() {
+    const button = this.root.querySelector('.corner-button');
+    this.cornerMenu = this.root.querySelector('.corner-menu');
+    // Not through to the map below, where a tap would steer.
+    for (const el of [button, this.cornerMenu]) el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    button.addEventListener('click', () => this.toggleCornerMenu());
+    this.cornerMenu.querySelectorAll('[data-menu]').forEach((b) => b.addEventListener('click', () => {
+      this.toggleCornerMenu(false);
+      this.menuItems[Number(b.dataset.menu)].action();
+    }));
+  }
+
+  toggleCornerMenu(open = this.cornerMenu.classList.contains('hidden')) {
+    this.cornerMenu.classList.toggle('hidden', !open);
   }
 
   /** The buttons for phones and tablets: the stick, Fart, and Åk/Stanna or Drag. */
@@ -214,7 +283,8 @@ class Race {
     if (this.erg) {
       parts.push('<button class="btn big go" data-touch="pull">Drag</button>');
     }
-    if (!this.erg) {
+    // Against others everyone has the same speed: no Fart button.
+    if (!this.erg && !this.managed) {
       parts.push(`<div class="stepper"><span>Fart</span><button class="btn" data-touch="effort-">−</button>
         <b data-value="effort"></b><button class="btn" data-touch="effort+">+</button></div>`);
     }
@@ -382,12 +452,16 @@ class Race {
         case 'ArrowRight': case 'KeyD': this.directionPressed(1, 0); break;
         case 'ArrowUp': case 'KeyW': this.directionPressed(0, -1); break;
         case 'ArrowDown': case 'KeyS': this.directionPressed(0, 1); break;
-        case 'KeyR': this.startOver(); break;
-        case 'Escape': this.back(); return;
+        case 'KeyR': if (!this.managed) this.startOver(); break;
+        case 'Escape':
+          if (this.menuItems) this.toggleCornerMenu();
+          else if (!this.managed) this.back();
+          return;
         default:
       }
     }
-    // Q and E repeat while held down; 1–9 and 0 set the effort directly.
+    // Q and E repeat while held down; 1–9 and 0 set the effort directly. Not against others: same speed.
+    if (this.managed) return;
     if (e.code === 'KeyQ') this.changeEffort(-EFFORT_STEP);
     else if (e.code === 'KeyE') this.changeEffort(EFFORT_STEP);
     else if (/^(Digit|Numpad)[1-9]$/.test(e.code)) this.setEffort(Number(e.code.slice(-1)) * 10);
@@ -427,7 +501,7 @@ class Race {
   }
 
   mapClicked(screenX, screenY) {
-    if (this.mode === SkiingMode.TRAILS || this.finished) return;
+    if (this.mode === SkiingMode.TRAILS || this.finished || this.waitingForStart) return;
     const p = this.screenToMap(screenX, screenY);
     if (!p) return;
     this.clickTarget = { x: clamp(p.x, 0, this.course.width - 1), y: clamp(p.y, 0, this.course.height - 1) };
@@ -507,6 +581,7 @@ class Race {
     this.toast = null;
     this.cameraPlaced = false;
     this.userTurn = 0;
+    this.effects.clear();
     this.boostCharge = 0;
     this.boostLeft = 0;
     this.resultShown = false;
@@ -532,7 +607,13 @@ class Race {
     else if (this.erg) grade = this.skiWithErg(at, seconds, t);
     else if (this.mode === SkiingMode.TRAILS) grade = this.skiAlongTrail(at, trail, seconds);
     else grade = this.skiFreely(at, trail, seconds);
-    if (this.started && !this.finished) this.progress.update(at, this.skier.position, this.skier.raceSeconds);
+    if (this.started && !this.finished) {
+      const before = this.progress.punchTimes.length;
+      this.progress.update(at, this.skier.position, this.skier.raceSeconds);
+      this.effects.update(seconds);
+      const after = this.progress.punchTimes.length;
+      for (let i = before; i < after; i++) this.options.onPunch?.(i);
+    }
     this.trail = trail;
     this.grade = grade;
     this.draw();
@@ -541,7 +622,7 @@ class Race {
 
   tempo() {
     if (this.erg) return 1;
-    if (this.player) return TEMPOS[DEFAULT_TEMPO_INDEX];
+    if (this.managed) return TEMPOS[DEFAULT_TEMPO_INDEX];
     if (this.touch) {
       // Evenly in steps: each 10 % up goes the same share faster, from 2× at 10 % to 16× at 100 %.
       const share = (this.effort - TOUCH_MIN) / (100 - TOUCH_MIN);
@@ -624,6 +705,7 @@ class Race {
   }
 
   skiFreely(at, trail, seconds) {
+    if (this.waitingForStart) return this.gradeAt(at, 0, 0);
     // The keys follow the screen, and the map may be turned: turn the direction onto the map.
     const keyX = this.held('ArrowRight', 'KeyD') - this.held('ArrowLeft', 'KeyA');
     const keyY = this.held('ArrowDown', 'KeyS') - this.held('ArrowUp', 'KeyW');
@@ -719,8 +801,19 @@ class Race {
   }
 
   speed(trail, grade) {
-    return this.course.speedKmh(trail, Number.isNaN(grade) ? 0 : grade) * this.mode.speedFactor
-      * this.effort / NORMAL_EFFORT;
+    const slope = Number.isNaN(grade) ? 0 : grade;
+    return this.course.speedKmh(trail, slope) * this.mode.speedFactor * this.effort / NORMAL_EFFORT
+      * profileFactor(this.profile, trail.key, grade) * this.effects.factor();
+  }
+
+  /**
+   * Makes the skier faster or slower for a while, as a gadget will.
+   * @param factor such as 1.3 for 30 % faster
+   * @param seconds how long, in race seconds
+   * @param name what it is
+   */
+  addSpeedEffect(factor, seconds, name = '') {
+    this.effects.add(factor, seconds, name);
   }
 
   gradeAt(at, dirX, dirY) {
@@ -837,8 +930,7 @@ class Race {
     this.drawOthers(g);
     this.drawTail(g);
     if (this.clickTarget) this.drawMoveTarget(g, this.mapToScreen(this.clickTarget));
-    this.drawArrow(g, this.mapToScreen(this.skier.position), this.skier.heading - this.cameraTurn,
-      this.player ? this.player.color : TAIL);
+    this.drawArrow(g, this.mapToScreen(this.skier.position), this.skier.heading - this.cameraTurn, this.color);
     this.drawPanels();
   }
 
@@ -1115,8 +1207,8 @@ class Race {
         <div class="bar"><div class="boost-fill"></div></div></div>`;
     } else if (erg) {
       extra = `<div class="erg-lines"><b>${escapeHtml(erg[0])}</b><b>${escapeHtml(erg[1])}</b></div>`;
-    } else if (this.touch) {
-      // The Fart button at the bottom shows the percent already.
+    } else if (this.touch || this.managed) {
+      // The Fart button at the bottom shows the percent already; against others it cannot be changed.
       extra = '';
     } else {
       const color = this.effort > 50 ? 'good' : this.effort >= 30 ? 'mid' : 'low';
@@ -1189,12 +1281,12 @@ class Race {
   showResult() {
     this.resultShown = true;
     const time = this.progress.punchTimes[this.progress.punchTimes.length - 1];
-    if (this.player) {
+    if (this.managed) {
       this.resultBox.innerHTML = `
         <div class="result-card">
           <div class="result-title">Mål!</div>
           <div class="result-time">${formatTime(time)}</div>
-          <div>Vänta på de andra  ·  ☰ = meny</div>
+          <div>${escapeHtml(this.options.resultHint ?? '')}</div>
         </div>`;
       this.resultBox.classList.remove('hidden');
       return;
@@ -1213,6 +1305,11 @@ class Race {
     this.resultBox.querySelector('[data-result=back]').addEventListener('click', () => this.back());
     this.resultBox.classList.remove('hidden');
   }
+}
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else document.documentElement.requestFullscreen().catch(() => {});
 }
 
 function passed(from, to, target) {

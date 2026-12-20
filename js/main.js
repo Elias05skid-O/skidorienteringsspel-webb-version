@@ -2,6 +2,7 @@
 import { loadCatalog, loadCourse } from './course.js';
 import { startRace, SkiingMode, isTouchDevice } from './race.js';
 import { showLobby, startMultiplayer } from './multiplayer.js';
+import { showRemoteStart } from './online/onlineFlow.js';
 import { bluetooth, ErgState, BOOST_STEPS, describeBoost, isDemo } from './erg.js';
 import { escapeHtml, paceText } from './format.js';
 
@@ -12,6 +13,8 @@ let stopCurrent = null;
 const chosen = { category: null, year: null, event: null, className: null, courseId: null, boost: 0 };
 /** The game controllers that joined the last race with several players, so they join again. */
 let lastPads = [];
+/** Called with the chosen course's id when a course is chosen for a room (Spela flera på håll). */
+let onRoomCourse = null;
 
 function show(html) {
   stopCurrent?.();
@@ -73,13 +76,32 @@ function showMultiplayerChoice() {
   showChoice('Flerspelarläge', 'Hur vill ni spela?', [
     { title: 'Spela flera med kontroller', description: '1–4 Xbox-kontroller, skärmen delas',
       action: () => showCourses('pads') },
-    { title: 'Spela flera på håll', description: 'kommer snart', action: null },
+    { title: 'Spela flera på håll', description: 'var och en på sin telefon, med en rumskod', action: () => showRemote() },
   ], showPlayChoice);
 }
 
 // ---------------------------------------------------------------- course list
 
-/** The course list: kind is 'solo', 'skierg' or 'pads' (several players with game controllers). */
+/** Spela flera på håll: create a room or join one with a code; see online/onlineFlow.js. */
+function showRemote(options = {}) {
+  show('');
+  showRemoteStart(app, {
+    back: showMultiplayerChoice,
+    chooseCourse: (onChosen) => {
+      onRoomCourse = onChosen;
+      showCourses('room');
+    },
+    loadCourse,
+    setStop: (stop) => {
+      stopCurrent = stop;
+    },
+  }, options);
+}
+
+/**
+ * The course list: kind is 'solo', 'skierg', 'pads' (several players with game controllers) or 'room' (a room
+ * for Spela flera på håll).
+ */
 async function showCourses(kind) {
   const skiErg = kind === 'skierg';
   show('<main class="loading"><div>Läser in banorna …</div><div class="spinner"></div></main>');
@@ -118,11 +140,12 @@ async function showCourses(kind) {
       </div>
     </main>`);
   app.querySelector('[data-action=back]').addEventListener('click',
-    kind === 'solo' ? showPlayChoice : kind === 'pads' ? showMultiplayerChoice : showStart);
+    { solo: showPlayChoice, pads: showMultiplayerChoice, room: () => showRemote() }[kind] ?? showStart);
   const lists = Object.fromEntries([...app.querySelectorAll('[data-list]')].map((el) => [el.dataset.list, el]));
   const startArea = app.querySelector('.start-area');
   if (skiErg) buildErgArea(startArea);
   else if (kind === 'pads') buildPadsButton(startArea);
+  else if (kind === 'room') buildRoomButton(startArea);
   else buildModeButtons(startArea);
 
   const categories = catalog.categories;
@@ -219,6 +242,14 @@ async function showCourses(kind) {
       <b>Anslut kontroller →</b><small>fri åkning, 1–4 Xbox-kontroller</small></button>`;
     area.querySelector('[data-start]').addEventListener('click', () => {
       if (chosen.courseId) playTogether(chosen.courseId);
+    });
+  }
+
+  function buildRoomButton(area) {
+    area.innerHTML = `<button class="btn primary wide mode" data-start="room">
+      <b>Skapa rum →</b><small>fri åkning, alla med samma fart</small></button>`;
+    area.querySelector('[data-start]').addEventListener('click', () => {
+      if (chosen.courseId) onRoomCourse?.(chosen.courseId);
     });
   }
 
@@ -350,4 +381,7 @@ function showProblem(title, error, back) {
 }
 
 if (isDemo()) console.info('SkiErg-demo: Anslut SkiErg ger en påhittad SkiErg.');
-showStart();
+// A link to a room (?rum=K7MX) opens Spela flera på håll with the code filled in.
+const roomCode = new URLSearchParams(location.search).get('rum');
+if (roomCode) showRemote({ code: roomCode });
+else showStart();

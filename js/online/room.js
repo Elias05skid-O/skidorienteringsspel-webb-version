@@ -1,0 +1,253 @@
+// A room: the players who race together on their own devices. The leader creates it and gets a code; the
+// others join with the code. HostRoom (on the leader's device) and GuestRoom (on the others) look the same to
+// the screens:
+//
+//   room.code, room.selfId, room.isHost, room.courseId, room.courseName, room.players, room.self
+//   room.on('players' | 'start' | 'states' | 'closed', callback)
+//   room.start()          only the leader: starts the race for everyone
+//   room.sendState(state) where this device's skier is
+//   room.leave()
+import { Msg, PROTOCOL_VERSION, readMessage, cleanName, cleanPlayers, cleanState } from './protocol.js';
+import { ONLINE_RULES } from './rules.js';
+import { PLAYER_COLORS } from '../playerColors.js';
+import { STANDARD_PROFILE, profileToData, profileFromData } from '../profile.js';
+import { NetError } from '../net/netError.js';
+
+/** Letters and digits that cannot be mistaken for each other (no O/0, I/1/L). */
+const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const CODE_LENGTH = 4;
+const CODE_TRIES = 5;
+const ANSWER_SECONDS = 10;
+
+export function newRoomCode() {
+  let code = '';
+  for (let i = 0; i < CODE_LENGTH; i++) code += CODE_LETTERS[Math.floor(Math.random() * CODE_LETTERS.length)];
+  return code;
+}
+
+/** A code as typed by someone: capitals, only the allowed characters. */
+export function cleanRoomCode(text) {
+  return String(text ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LENGTH);
+}
+
+export const isRoomCode = (code) => code.length === CODE_LENGTH && [...code].every((c) => CODE_LETTERS.includes(c));
+
+class Room {
+  constructor() {
+    this.listeners = new Map();
+    this.players = [];
+    this.states = {};
+    this.started = false;
+  }
+
+  on(event, callback) {
+    if (!this.listeners.has(event)) this.listeners.set(event, []);
+    this.listeners.get(event).push(callback);
+  }
+
+  emit(event, ...args) {
+    for (const callback of this.listeners.get(event) ?? []) callback(...args);
+  }
+
+  /** This device's player. */
+  get self() {
+    return this.players.find((p) => p.id === this.selfId);
+  }
+}
+
+export class HostRoom extends Room {
+  /**
+   * Creates a room with a new code.
+   * @param transport see net/transport.js
+   * @param me { name, profile }
+   * @param course { id, name }
+   */
+  static async create(transport, me, course) {
+    for (let i = 0; ; i++) {
+      const code = newRoomCode();
+      try {
+        return new HostRoom(await transport.host(code), code, me, course);
+      } catch (e) {
+        if (!(e instanceof NetError && e.kind === 'taken') || i + 1 >= CODE_TRIES) throw e;
+      }
+    }
+  }
+
+  constructor(endpoint, code, me, course) {
+    super();
+    this.endpoint = endpoint;
+    this.code = code;
+    this.isHost = true;
+    this.selfId = 'host';
+    this.courseId = course.id;
+    this.courseName = course.name;
+    this.connections = new Map();
+    this.nextId = 1;
+    this.players = [{ id: 'host', name: cleanName(me.name), color: PLAYER_COLORS[0], profile: me.profile ?? STANDARD_PROFILE }];
+    endpoint.onConnect((conn) => this.greet(conn));
+  }
+
+  greet(conn) {
+    let id = null;
+    conn.onMessage((data) => {
+      const message = readMessage(data);
+      if (!message) return;
+      if (!id && message.type === Msg.HELLO) id = this.admit(conn, message);
+      else if (id && message.type === Msg.STATE) {
+        const state = cleanState(message.state);
+        if (state) this.states[id] = state;
+      }
+    });
+    conn.onClose(() => {
+      if (id) this.remove(id);
+    });
+  }
+
+  /** Lets a new player in, or says why not. Returns the player's id, or null. */
+  admit(conn, hello) {
+    const reason = hello.version !== PROTOCOL_VERSION ? 'Ladda om sidan: ni har olika versioner av spelet.'
+      : this.started ? 'Loppet har redan startat.'
+        : this.players.length >= ONLINE_RULES.maxPlayers ? 'Rummet är fullt.' : null;
+    if (reason) {
+      conn.send({ type: Msg.REFUSED, reason });
+      setTimeout(() => conn.close(), 500);
+      return null;
+    }
+    const id = `p${this.nextId++}`;
+    const used = new Set(this.players.map((p) => p.color.join()));
+    const color = PLAYER_COLORS.find((c) => !used.has(c.join())) ?? PLAYER_COLORS[0];
+    this.players.push({ id, name: cleanName(hello.name), color, profile: profileFromData(hello.profile) });
+    this.connections.set(id, conn);
+    conn.send({ type: Msg.WELCOME, you: id, code: this.code, courseId: this.courseId, courseName: this.courseName,
+      players: this.playersToSend() });
+    this.playersChanged();
+    return id;
+  }
+
+  remove(id) {
+    this.connections.delete(id);
+    this.players = this.players.filter((p) => p.id !== id);
+    delete this.states[id];
+    this.playersChanged();
+  }
+
+  playersToSend() {
+    return this.players.map((p) => ({ ...p, profile: profileToData(p.profile) }));
+  }
+
+  playersChanged() {
+    this.broadcast({ type: Msg.PLAYERS, players: this.playersToSend() });
+    this.emit('players', this.players);
+  }
+
+  broadcast(message) {
+    for (const conn of this.connections.values()) conn.send(message);
+  }
+
+  start() {
+    if (this.started) return;
+    this.started = true;
+    this.broadcast({ type: Msg.START, countdown: ONLINE_RULES.countdownSeconds });
+    this.emit('start', ONLINE_RULES.countdownSeconds);
+  }
+
+  /** The leader's own state; everyone's states go out with it. */
+  sendState(state) {
+    this.states.host = state;
+    this.broadcast({ type: Msg.STATES, states: this.states });
+    this.emit('states', this.states);
+  }
+
+  leave() {
+    this.broadcast({ type: Msg.CLOSED, reason: 'Ledaren lämnade rummet.' });
+    setTimeout(() => {
+      for (const conn of this.connections.values()) conn.close();
+      this.endpoint.close();
+    }, 300);
+  }
+}
+
+export class GuestRoom extends Room {
+  /**
+   * Joins the room with the code.
+   * @param transport see net/transport.js
+   * @param me { name, profile }
+   */
+  static async join(transport, code, me) {
+    const conn = await transport.join(code);
+    const welcome = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new NetError('network', 'Ledaren svarade inte.')), ANSWER_SECONDS * 1000);
+      conn.onMessage((data) => {
+        const message = readMessage(data);
+        if (message?.type === Msg.WELCOME) resolve(message);
+        else if (message?.type === Msg.REFUSED) reject(new NetError('refused', String(message.reason ?? 'Kom inte in.')));
+        else return;
+        clearTimeout(timer);
+      });
+      conn.send({ type: Msg.HELLO, version: PROTOCOL_VERSION, name: cleanName(me.name),
+        profile: profileToData(me.profile ?? STANDARD_PROFILE) });
+    }).catch((e) => {
+      conn.close();
+      throw e;
+    });
+    return new GuestRoom(conn, welcome);
+  }
+
+  constructor(conn, welcome) {
+    super();
+    this.conn = conn;
+    this.isHost = false;
+    this.left = false;
+    this.selfId = String(welcome.you);
+    this.code = String(welcome.code);
+    this.courseId = String(welcome.courseId);
+    this.courseName = String(welcome.courseName ?? '');
+    this.players = cleanPlayers(welcome.players);
+    conn.onMessage((data) => this.receive(readMessage(data)));
+    conn.onClose(() => this.close('Tappade kontakten med ledaren.'));
+  }
+
+  receive(message) {
+    switch (message?.type) {
+      case Msg.PLAYERS:
+        this.players = cleanPlayers(message.players);
+        this.emit('players', this.players);
+        break;
+      case Msg.START:
+        if (this.started) break;
+        this.started = true;
+        this.emit('start', Number.isFinite(message.countdown) ? Math.min(10, Math.max(0, message.countdown)) : 3);
+        break;
+      case Msg.STATES:
+        this.states = {};
+        if (message.states && typeof message.states === 'object') {
+          for (const [id, state] of Object.entries(message.states)) {
+            const clean = cleanState(state);
+            if (clean) this.states[id] = clean;
+          }
+        }
+        this.emit('states', this.states);
+        break;
+      case Msg.CLOSED:
+        this.close(String(message.reason ?? 'Rummet stängdes.'));
+        break;
+      default:
+    }
+  }
+
+  close(reason) {
+    if (this.left) return;
+    this.left = true;
+    this.conn.close();
+    this.emit('closed', reason);
+  }
+
+  sendState(state) {
+    this.conn.send({ type: Msg.STATE, state });
+  }
+
+  leave() {
+    this.left = true;
+    this.conn.close();
+  }
+}

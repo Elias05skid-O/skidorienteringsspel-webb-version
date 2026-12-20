@@ -4,10 +4,10 @@
 // the top shows who was first to the latest control and how far behind the others are. ☰ opens a menu.
 import { readPads, supported, GamepadPlayer, Button, MAX_PADS } from './gamepads.js';
 import { startPlayerRace } from './race.js';
-import { formatTime, escapeHtml } from './format.js';
+import { PLAYER_COLORS, cssColor as css } from './playerColors.js';
+import { escapeHtml } from './format.js';
+import { leaderboard, showLeaderboard } from './leaderboard.js';
 
-/** The players' colours, in order: blue, red, green, orange. */
-export const PLAYER_COLORS = [[30, 110, 200], [215, 45, 55], [25, 150, 75], [230, 135, 20]];
 
 /** What the controller does in the race. */
 export const CONTROLLER_HELP = ['Vänster spak: åkriktning', 'Höger spak: vrid kartan', 'RT: gas  ·  LT: broms',
@@ -20,7 +20,6 @@ const [CONTINUE, RESTART, NEW_COURSE, QUIT] = [0, 1, 2, 3];
 const MENU_HINT = 'Upp/ned och A väljer  ·  B eller ☰ stänger';
 
 const now = () => performance.now() / 1000;
-const css = (c) => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
 
 // ---------------------------------------------------------------- joining
 
@@ -354,7 +353,7 @@ class MultiplayerRace {
 
   updateLeaderboard() {
     const statuses = this.races.map((r) => r.status());
-    const board = leaderboard(this.players, statuses.map((s) => s.punchTimes), statuses.map((s) => s.raceSeconds), this.controlCount);
+    const board = leaderboard(this.players.map((p) => ({ name: `Spelare ${p.number}` })), statuses.map((s) => s.punchTimes), statuses.map((s) => s.raceSeconds), this.controlCount);
     if (board !== this.shownBoard) {
       this.shownBoard = board;
       this.setBoard(board);
@@ -362,45 +361,6 @@ class MultiplayerRace {
   }
 
   setBoard(html) {
-    this.board.innerHTML = html;
-    // The colours are set here and not in the HTML: the page's security rules forbid styles written there.
-    this.board.querySelectorAll('[data-player]').forEach((el) => {
-      el.style.color = css(this.players[Number(el.dataset.player)].color);
-    });
+    showLeaderboard(this.board, html, this.players);
   }
-}
-
-/**
- * The leaderboard: the latest control anyone has reached, who was there first with their time, and how far
- * behind the others were there. Those not there yet are behind by at least the time since the first one was
- * there, shown with "…". As MultiplayerRace.leaderboard in the Mac game.
- * @param players [{ number, color }]
- * @param punches each player's race time at each control reached, and at the finish last
- * @param clocks each player's race clock now
- * @param controlCount how many controls the course has, not counting the finish
- * @returns the leaderboard as HTML
- */
-export function leaderboard(players, punches, clocks, controlCount) {
-  const latest = Math.max(0, ...punches.map((p) => p.length));
-  if (latest === 0) return '<b>Mot kontroll 1</b> – ingen är framme än';
-  const index = latest - 1;
-  const there = [];
-  const notThere = [];
-  players.forEach((_, i) => (punches[i].length >= latest ? there : notThere).push(i));
-  there.sort((a, b) => punches[a][index] - punches[b][index]);
-  notThere.sort((a, b) => punches[b].length - punches[a].length);
-  const first = punches[there[0]][index];
-  const name = (i, place) => `<b data-player="${i}">${place}. Spelare ${players[i].number}</b>`;
-  const parts = [`<b>${latest > controlCount ? 'Mål' : `Kontroll ${latest}`}</b>`];
-  let place = 1;
-  for (const i of there) {
-    const time = punches[i][index];
-    parts.push(`${name(i, place)} ${place === 1 ? formatTime(time) : '+' + formatTime(time - first)}`);
-    place++;
-  }
-  for (const i of notThere) {
-    parts.push(`${name(i, place)} <span class="behind">+${formatTime(Math.max(0, clocks[i] - first))} …</span>`);
-    place++;
-  }
-  return parts.map((p) => `<span class="board-part">${p}</span>`).join('');
 }

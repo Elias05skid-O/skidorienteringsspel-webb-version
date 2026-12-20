@@ -20,12 +20,24 @@ python3 -m http.server 8000
 - *Följ spåren* och *SkiErg*: tryck på vänster/höger del av skärmen för vänster/höger i nästa korsning, övre delen = rakt fram, nedre = vänd. Knappen *Åk/Stanna* ersätter mellanslag; i SkiErg-läget utan SkiErg är *Drag* ett drag.
 - Farten räknas ut automatiskt av underlag och lutning, som på datorn. Knappen *Fart −/+* (10–100 %, start 50 %) ändrar kraft och tempo på en gång: 10 % är kraft 10 % och tempo 2×, 100 % är kraft 100 % och tempo 16×. Nyp med två fingrar för att zooma.
 - Ingen meddelanderuta i mitten av skärmen: pilarna vid kanterna visar var man trycker.
+- Ingen rubrikrad: kartan tar hela skärmen. *Börja om*, *Välj en annan bana* och *Helskärm* ligger under ☰ uppe till höger.
 
 ## Flerspelarläge
 
 *Spela som spel* → *Spela mot andra* → *Spela flera med kontroller*: välj bana, anslut 1–4 Xbox-kontroller (tryck A för att gå med) och skärmen delas, en del per spelare. Fri åkning, samma fart för alla, gemensam start efter nedräkning. Topplistan överst visar vem som var först till den senaste kontrollen och hur långt efter de andra är.
 
-Kontrollen: vänster spak = åkriktning, höger spak = vrider kartan (zoomen sköts automatiskt), RT = gas, LT = broms, A = boost (laddas upp på 20 s), ☰ = meny (Fortsätt, Starta om, Välj ny bana, Avsluta). Kontrollerna läses med webbläsarens Gamepad-API; webbläsaren visar en kontroll först när en knapp på den har tryckts medan sidan är öppen. *Spela flera på håll* kommer senare.
+Kontrollen: vänster spak = åkriktning, höger spak = vrider kartan (zoomen sköts automatiskt), RT = gas, LT = broms, A = boost (laddas upp på 20 s), ☰ = meny (Fortsätt, Starta om, Välj ny bana, Avsluta). Kontrollerna läses med webbläsarens Gamepad-API; webbläsaren visar en kontroll först när en knapp på den har tryckts medan sidan är öppen. 
+*Spela mot andra* → *Spela flera på håll*: var och en spelar på sin egen telefon eller dator. Skriv ditt namn och välj *Skapa rum* (du väljer bana och startar loppet) eller skriv in rumskoden och välj *Gå med*. Länken *Dela länk till rummet* öppnar spelet med koden ifylld (`?rum=K7MX`). Fri åkning med samma fart för alla, styrs som när man spelar själv. Topplistan överst, de andra syns som genomskinliga pilar med namn, och ☰ i hörnet har *Lämna rummet*.
+
+Telefonerna pratar direkt med varandra (WebRTC) via [PeerJS](https://peerjs.com) (`js/vendor`, se README där); PeerJS gratisserver används bara för att de ska hitta varandra. Med `?net=local` i adressen pratar flikar i samma webbläsare med varandra i stället, för att testa utan internet.
+
+Koden för *på håll*:
+- `js/net/` – hur enheterna pratar (`transport.js` beskriver gränssnittet; PeerJS eller lokalt).
+- `js/online/protocol.js` – meddelandena och kontrollen av allt som kommer från andra enheter.
+- `js/online/room.js` – rummet: ledarens enhet (`HostRoom`) tar emot alla och skickar vidare; de andra (`GuestRoom`) ser likadana ut för skärmarna.
+- `js/online/onlineFlow.js` – skärmarna (skapa, gå med, väntrum), `js/online/onlineGame.js` – loppet, `js/online/rules.js` – reglerna (antal spelare, nedräkning …).
+- `js/profile.js` – vad en åkare är bra på (faktorer mot standardåkaren: spårtyp, uppför, nedför). Alla kör standard än så länge; profilen skickas redan med när man går med.
+- `js/effects.js` – tillfälliga fartändringar (boost, senare prylar vid kontroller). Loppet har `addSpeedEffect()` och `onPunch`.
 
 ## SkiErg
 
