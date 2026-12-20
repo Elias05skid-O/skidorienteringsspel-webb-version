@@ -10,6 +10,6 @@ export function gadgetListHtml() {
       <li><span class="gadget-symbol">${g.symbol}</span>
         <div><b>${escapeHtml(g.name)}</b><div>${escapeHtml(g.description)}</div></div></li>`).join('')}
       <li><span class="gadget-symbol boost-symbol">BOOST</span>
-        <div><b>Boost</b><div>Laddas upp på 20 sekunder. Ger 50 % mer fart i 5 sekunder.</div></div></li>
+        <div><b>Boost</b><div>Laddas upp på 30 sekunder. Ger 50 % mer fart i 5 sekunder.</div></div></li>
     </ul>`;
 }

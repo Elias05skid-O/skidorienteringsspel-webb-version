@@ -2,10 +2,14 @@
 // trail. Each line has an id, a kind and the player who made it; the points come in bits as the player skis.
 // The lines go when the race ends.
 
-/** How each kind of line looks, and how near counts as in it, in meters. */
+/**
+ * How each kind of line looks, how near counts as in it (in meters), where it is left (anywhere, only off
+ * the trails or only on them), and the symbol shown while a player leaves it.
+ */
 export const MARK_KINDS = Object.freeze({
-  poop: { color: [115, 70, 25], meters: 3.5, dashed: false, reach: 3 },
-  track: { color: [20, 140, 60], meters: 2.5, dashed: true, reach: 3 },
+  poop: { color: [115, 70, 25], meters: 3.5, dashed: false, reach: 3, where: 'anywhere', symbol: '💩' },
+  track: { color: [20, 140, 60], meters: 2.5, dashed: true, reach: 3, where: 'offTrail', symbol: '🚜' },
+  erased: { color: [245, 200, 0], meters: 4, dashed: false, reach: 3, where: 'onTrail', symbol: '🛑' },
 });
 
 export class Marks {

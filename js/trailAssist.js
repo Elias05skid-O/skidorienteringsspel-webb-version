@@ -9,10 +9,17 @@ const CAPTURE_METERS = 7;
 const START_DEGREES = 40;
 /** … and while following, this far keeps following (so a slight wobble does not drop the trail). */
 const KEEP_DEGREES = 60;
-/** How far ahead along the trail the direction aims, in meters: smooths the bends. */
-const AHEAD_METERS = 6;
-/** How strongly the skier is pulled in towards the middle of the trail. */
+/** The trail's direction is judged over this far ahead, in meters: long enough that the small steps of the
+ * drawn trail do not count. */
+const JUDGE_METERS = 8;
+/** The skier aims at the middle of the trail this far ahead, in meters: shorter follows the trail more exactly,
+ * longer is smoother. */
+const AIM_METERS = 5;
+/** Where aiming does not work (a stretch that turns back near a junction), the skier goes along the trail's
+ * direction and is pulled in towards its middle this strongly instead. */
 const PULL = 0.6;
+/** Aiming is used only when the aim is at most this far from the trail's direction, in degrees. */
+const AIM_DEGREES = 60;
 
 const DEG = Math.PI / 180;
 
@@ -24,7 +31,8 @@ export class TrailAssist {
   constructor(graph, metersPerPixel) {
     this.graph = graph;
     this.capture = CAPTURE_METERS / metersPerPixel;
-    this.ahead = AHEAD_METERS / metersPerPixel;
+    this.judge = JUDGE_METERS / metersPerPixel;
+    this.aim = AIM_METERS / metersPerPixel;
     this.following = false;
     this.cell = Math.max(8, this.capture * 2);
     this.cells = new Map();
@@ -97,11 +105,11 @@ export class TrailAssist {
       // Along the trail the way the skier steers, aiming a bit ahead so bends are followed smoothly.
       const forward = dx * dirX + dy * dirY >= 0 ? 1 : -1;
       const along = edge.distances[i - 1] + t * Math.sqrt(lengthSquared);
-      const target = edge.pointAt(along + forward * this.ahead);
-      let tx = target.x - near.x;
-      let ty = target.y - near.y;
+      const ahead = edge.pointAt(along + forward * this.judge);
+      let tx = ahead.x - near.x;
+      let ty = ahead.y - near.y;
       let length = Math.hypot(tx, ty);
-      if (length < this.ahead * 0.3) {
+      if (length < this.judge * 0.3) {
         // At the end of the stretch: its own direction.
         tx = dx * forward;
         ty = dy * forward;
@@ -109,18 +117,27 @@ export class TrailAssist {
       }
       tx /= length;
       ty /= length;
+      // Whether the trail goes the way steered is judged by the trail's own direction …
       const match = tx * dirX + ty * dirY;
       if (match < limit) continue;
       // The best stretch points most like the stick; nearer ones win a little at junctions.
       const score = match - 0.2 * gap / this.capture;
-      if (!best || score > best.score) best = { score, tx, ty, near, gap };
+      // … but the skier aims at the middle of the trail a bit ahead, which brings the skier back onto it.
+      if (!best || score > best.score) best = { score, tx, ty, near, gap, edge, along, forward };
     }
     if (!best) {
       this.following = false;
       return { x: dirX, y: dirY };
     }
     this.following = true;
-    // Pulled in towards the middle of the trail, more the further out the skier is.
+    const aim = best.edge.pointAt(best.along + best.forward * this.aim);
+    const ax = aim.x - at.x;
+    const ay = aim.y - at.y;
+    const aimLength = Math.hypot(ax, ay);
+    if (aimLength > this.aim * 0.5 && (ax * best.tx + ay * best.ty) / aimLength >= Math.cos(AIM_DEGREES * DEG)) {
+      return { x: ax / aimLength, y: ay / aimLength };
+    }
+    // Along the trail's direction, pulled in towards its middle the more the further out the skier is.
     const pull = best.gap > 0 ? PULL * Math.min(1, best.gap / this.capture) / best.gap : 0;
     const x = best.tx + (best.near.x - at.x) * pull;
     const y = best.ty + (best.near.y - at.y) * pull;

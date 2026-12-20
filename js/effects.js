@@ -25,6 +25,14 @@ export class SpeedEffects {
     this.effects.push({ factor, left: seconds, name: key, key });
   }
 
+  /**
+   * An effect that fades: from factor at the start down to no effect when the time is up, a bit less each
+   * moment. Such as 1.7: 70 % faster at first, then less and less.
+   */
+  addFading(factor, seconds, name = '') {
+    this.effects.push({ factor, left: seconds, total: seconds, name, fading: true });
+  }
+
   /** Lets time pass, and drops the effects that ran out. */
   update(seconds) {
     for (const e of this.effects) e.left -= seconds;
@@ -33,7 +41,7 @@ export class SpeedEffects {
 
   /** All the effects on now, multiplied together; 1 with none. */
   factor() {
-    return this.effects.reduce((product, e) => product * e.factor, 1);
+    return this.effects.reduce((product, e) => product * (e.fading ? 1 + (e.factor - 1) * e.left / e.total : e.factor), 1);
   }
 
   clear() {

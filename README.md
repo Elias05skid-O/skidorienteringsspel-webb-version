@@ -22,19 +22,23 @@ python3 -m http.server 8000
 - Ingen meddelanderuta i mitten av skärmen: pilarna vid kanterna visar var man trycker.
 - Ingen rubrikrad: kartan tar hela skärmen. *Börja om*, *Välj en annan bana* och *Helskärm* ligger under ☰ uppe till höger.
 
+Alla åker 10 % fortare än banans grundfarter (`SPEED_FACTOR` i `js/race.js`).
+
 **Spårhjälp** (alla lägen där man genar: fri åkning, Xbox-läget och på håll): står man på ett spår och styr ungefär åt spårets håll (inom 40°) följer man spåret – och fortsätter följa det så länge man styr inom 60° från det –, även i kurvor och åt det håll spaken pekar i korsningar. Styr man tydligt åt ett annat håll lämnar man spåret. Klickar man på kartan går man rakt dit. Se `js/trailAssist.js`.
 
 ## Flerspelarläge
 
 *Spela som spel* → *Spela mot andra* → *Spela flera med kontroller*: välj bana, anslut 1–4 Xbox-kontroller (tryck A för att gå med) och skärmen delas, en del per spelare. Fri åkning, samma fart för alla, gemensam start efter nedräkning. Topplistan överst visar vem som var först till den senaste kontrollen och hur långt efter de andra är.
 
-Kontrollen: vänster spak = åkriktning, höger spak = vrider kartan (zoomen sköts automatiskt), RT = gas, LT = broms, A = boost (laddas upp på 20 s), ☰ = meny (Fortsätt, Starta om, Välj ny bana, Avsluta). Kontrollerna läses med webbläsarens Gamepad-API; webbläsaren visar en kontroll först när en knapp på den har tryckts medan sidan är öppen. 
+Kontrollen: vänster spak = åkriktning, höger spak = vrider kartan (zoomen sköts automatiskt), RT = gas, LT = broms, A = boost (laddas upp på 30 s, 5 s, 50 % snabbare), ☰ = meny (Fortsätt, Starta om, Välj ny bana, Avsluta). Kontrollerna läses med webbläsarens Gamepad-API; webbläsaren visar en kontroll först när en knapp på den har tryckts medan sidan är öppen. 
 *Spela mot andra* → *Spela flera på håll*: var och en spelar på sin egen telefon eller dator. Skriv ditt namn och välj *Skapa rum* (du väljer bana och startar loppet) eller skriv in rumskoden och välj *Gå med*. Länken *Dela länk till rummet* öppnar spelet med koden ifylld (`?rum=K7MX`). Fri åkning med samma fart för alla, styrs som när man spelar själv. När man har gått i mål kan man trycka *Titta på de andra* och bläddra mellan dem som fortfarande åker (◀ ▶). Ledaren har *Nytt spel* under ☰: ledaren kommer till banvalet och de andra till väntrummet. Har inte alla gått i mål måste ledaren bekräfta att loppet avbryts.
 
-I banvalet väljer ledaren *Utan prylar* eller *Med prylar*. Med prylar finns en BOOST-knapp som laddas upp på 20 s (5 s, 50 % snabbare) och ett prylfält. Ungefär var tredje kontroll blinkar guld och ger en pryl om fältet är tomt (slumpat av ledaren vid start, samma för alla, aldrig de två sista och aldrig två i rad). Tryck på fältet för att använda prylen; på dator B = boost, G = pryl. *Prylar – vad de gör* i väntrummet och under ☰ visar listan:
-- 💩 *Bajsa i spåret* – 15 s brunt streck efter dig som alla ser och som ligger kvar loppet ut; den som åker i det får halva farten tills 3 s efter att den kommit ur det.
+I banvalet väljer ledaren *Utan prylar* eller *Med prylar*. Med prylar finns en BOOST-knapp som laddas upp på 30 s (5 s, 50 % snabbare) och ett prylfält. Ungefär var tredje kontroll blinkar guld och ger en pryl om fältet är tomt (slumpat av ledaren vid start, samma för alla, aldrig de två sista och aldrig två i rad). Tryck på fältet för att använda prylen; på dator B = boost, G = pryl. *Prylar – vad de gör* i väntrummet och under ☰ visar listan:
+- 💩 *Bajsa i spåret* – 7 s brunt streck efter dig som alla ser och som ligger kvar loppet ut; den som åker i det får halva farten tills 3 s efter att den kommit ur det.
 - 🚜 *Frans Wickbom kör upp spår* – 20 s: där du genar blir det ett grönt streckat spår med smalspårsfart, som alla kan använda loppet ut (och som spårhjälpen följer).
-- ❄️ *Snöboll* – kastas på den som leder; ledaren kan inte få den.
+- 🎿 *Valla skidorna med fluor* – du står still 2 s och vallar, sedan +70 % fart som avtar till inget under en minut.
+- 🛑 *Bromsslada* – 20 s med 10 % lägre fart, men spåret du åker i blir gult: för de andra är det som om spåret inte fanns (genfart).
+- ❄️ *Snöboll* – kastas på den som leder, som står still i 4 s; ledaren kan inte få den.
 
 Prylarna finns i `js/online/gadgets.js` (en post per pryl: `use`, `hit` för sådana som träffar andra, och `weight(placering)` för hur troligt det är att få den – just nu lika för alla utom snöbollen). Streck på kartan: `js/online/marks.js`.
 

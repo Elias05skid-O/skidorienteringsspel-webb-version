@@ -14,5 +14,5 @@ export const ONLINE_RULES = Object.freeze({
   boostSeconds: 5,
   boostFactor: 1.5,
   /** How long the boost takes to charge, in real seconds. */
-  boostChargeSeconds: 20,
+  boostChargeSeconds: 30,
 });

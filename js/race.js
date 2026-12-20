@@ -59,6 +59,8 @@ const TOAST_SECONDS = 3;
 const TAIL = [225, 30, 45];
 const NEXT = [230, 40, 40];
 const DONE = [20, 160, 70];
+/** Everyone skis this much faster than the course's speeds say (1.1 = 10 % faster). */
+const SPEED_FACTOR = 1.1;
 /** Controls that give a gadget blink in this colour. */
 const GADGET = [245, 165, 0];
 const COURSE = 'rgb(177, 97, 254)';
@@ -118,7 +120,7 @@ const MAP_TURN_SPEED = 150 * Math.PI / 180;
 /** With a game controller: how long a boost lasts, in real seconds. */
 export const BOOST_SECONDS = 5;
 /** With a game controller: how long the boost takes to charge, in real seconds. */
-export const BOOST_CHARGE_SECONDS = 20;
+export const BOOST_CHARGE_SECONDS = 30;
 /** With a game controller: the boost gives full gas and this much more speed. */
 const BOOST_FACTOR = 1.5;
 /** How see-through the other players are on the map: 1 is solid. */
@@ -647,6 +649,7 @@ class Race {
    */
   skiWithPad(at, trail, seconds, realSeconds) {
     const pad = this.player.pad;
+    if (this.heldStill(seconds)) return this.gradeAt(at, 0, 0);
     const turnBy = pad.mapTurn() * MAP_TURN_SPEED * realSeconds;
     this.userTurn += turnBy;
     this.cameraTurn = (this.cameraTurn || 0) + turnBy;
@@ -734,7 +737,7 @@ class Race {
   }
 
   skiFreely(at, trail, seconds) {
-    if (this.waitingForStart) return this.gradeAt(at, 0, 0);
+    if (this.waitingForStart || this.heldStill(seconds)) return this.gradeAt(at, 0, 0);
     // The keys follow the screen, and the map may be turned: turn the direction onto the map.
     const keyX = this.held('ArrowRight', 'KeyD') - this.held('ArrowLeft', 'KeyA');
     const keyY = this.held('ArrowDown', 'KeyS') - this.held('ArrowUp', 'KeyW');
@@ -833,7 +836,7 @@ class Race {
 
   speed(trail, grade) {
     const slope = Number.isNaN(grade) ? 0 : grade;
-    return this.course.speedKmh(trail, slope) * this.mode.speedFactor * this.effort / NORMAL_EFFORT
+    return this.course.speedKmh(trail, slope) * SPEED_FACTOR * this.mode.speedFactor * this.effort / NORMAL_EFFORT
       * profileFactor(this.profile, trail.key, grade) * this.effects.factor();
   }
 
@@ -845,6 +848,25 @@ class Race {
    */
   addSpeedEffect(factor, seconds, name = '') {
     this.effects.add(factor, seconds, name);
+  }
+
+  /** As addSpeedEffect, but fading from factor down to nothing over the time (see SpeedEffects.addFading). */
+  addFadingSpeedEffect(factor, seconds, name = '') {
+    this.effects.addFading(factor, seconds, name);
+  }
+
+  /** Stops the skier, who cannot move for some seconds; the clock goes on. */
+  holdStill(seconds) {
+    this.stillUntil = now() + seconds;
+    this.skier.halt();
+  }
+
+  /** While held still: stands still, and the race clock goes on. Returns true when held. */
+  heldStill(seconds) {
+    if (!this.stillUntil || now() >= this.stillUntil) return false;
+    this.skier.halt();
+    if (this.started && !this.finished) this.skier.passTime(seconds);
+    return true;
   }
 
   /** As addSpeedEffect, but replaces the effect with the same key: for one kept up while something goes on. */

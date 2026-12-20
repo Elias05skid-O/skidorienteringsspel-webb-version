@@ -6,7 +6,7 @@ import { leaderboard, showLeaderboard } from '../leaderboard.js';
 import { stateToSend } from './protocol.js';
 import { ONLINE_RULES } from './rules.js';
 import { pickGadget, gadgetById, leaderOf, standings } from './gadgets.js';
-import { Marks } from './marks.js';
+import { Marks, MARK_KINDS } from './marks.js';
 import { gadgetListHtml } from './gadgetList.js';
 import { TrailType } from '../course.js';
 import { displayName } from '../skiers.js';
@@ -45,6 +45,9 @@ class OnlineGame {
     /** The lines this player is leaving now: { id, kind, until, points (not sent yet), last }. */
     this.marking = [];
     this.markCount = 0;
+    /** Gadgets going on, shown above the gadget field: { symbol, until }. */
+    this.timers = [];
+    this.later = [];
     this.states = {};
     this.shownBoard = '';
     this.stopped = false;
@@ -121,6 +124,7 @@ class OnlineGame {
     clearInterval(this.sendTimer);
     clearInterval(this.gadgetTimer);
     clearTimeout(this.noticeTimer);
+    this.later.forEach((t) => clearTimeout(t));
     window.removeEventListener('keydown', this.onKey);
     this.unlisten.forEach((stop) => stop());
     this.race.close();
@@ -171,11 +175,11 @@ class OnlineGame {
     if (this.watchedId) this.showWatched();
   }
 
-  notify(text) {
+  notify(text, seconds = NOTICE_SECONDS) {
     this.notice.textContent = text;
     this.notice.classList.remove('hidden');
     clearTimeout(this.noticeTimer);
-    this.noticeTimer = setTimeout(() => this.notice.classList.add('hidden'), NOTICE_SECONDS * 1000);
+    this.noticeTimer = setTimeout(() => this.notice.classList.add('hidden'), seconds * 1000);
   }
 
   // ------------------------------------------------------------ watching the others after the finish
@@ -333,10 +337,12 @@ class OnlineGame {
   updateMarking(t) {
     const at = this.race.status().position;
     const step = MARK_STEP_METERS / this.course.metersPerPixel;
+    const offTrail = this.course.trailAt(at.x, at.y) === TrailType.NONE;
     for (const mark of this.marking) {
-      // Frans makes a trail only where there is none: off the trails. Back on one, the next bit is a new line.
-      const offTrail = this.course.trailAt(at.x, at.y) === TrailType.NONE;
-      if (mark.kind === 'track' && !offTrail) {
+      // Some lines are left only off the trails (Frans makes a trail where there is none) or only on them (the
+      // brake skid wipes out a trail). Where not, the next bit is a new line.
+      const where = MARK_KINDS[mark.kind].where;
+      if ((where === 'offTrail' && !offTrail) || (where === 'onTrail' && offTrail)) {
         if (mark.last) {
           this.sendMark(mark);
           mark.last = null;
@@ -370,8 +376,14 @@ class OnlineGame {
     this.race.setMarks(this.marks.forDrawing());
   }
 
-  /** On a trail someone made with Frans Wickbom, and while making one, it is as fast as a narrow trail. */
-  trailAt(at, trail) {
+  /**
+   * The trail as the gadgets have made it: where someone else wiped out the trail with a brake skid it is as
+   * if there were none; on a trail someone made with Frans Wickbom, and while making one, it is as fast as a
+   * narrow trail.
+   */
+  trailAt(at, found) {
+    let trail = found;
+    if (trail !== TrailType.NONE && this.marks.isIn('erased', at, this.room.selfId)) trail = TrailType.NONE;
     if (trail !== TrailType.NONE) return trail;
     const making = this.marking.some((m) => m.kind === 'track');
     return making || this.marks.isIn('track', at) ? TrailType.NARROW : trail;
@@ -399,8 +411,9 @@ class OnlineGame {
   /** What the player is doing with a gadget now, such as "💩 12 s". */
   showActive(t) {
     const box = this.app.querySelector('.gadget-active');
-    const symbols = { poop: '💩', track: '🚜' };
-    const text = this.marking.map((m) => `${symbols[m.kind] ?? ''} ${Math.ceil((m.until - t) / 1000)} s`).join('  ');
+    this.timers = this.timers.filter((x) => t < x.until);
+    const going = [...this.marking.map((m) => ({ symbol: MARK_KINDS[m.kind].symbol, until: m.until })), ...this.timers];
+    const text = going.map((x) => `${x.symbol} ${Math.ceil((x.until - t) / 1000)} s`).join('  ');
     box.textContent = text;
     box.classList.toggle('hidden', !text);
   }
@@ -416,9 +429,15 @@ class OnlineGame {
     return {
       addSpeedEffect: (factor, seconds, name) => this.race.addSpeedEffect(factor, seconds, name),
       startMarking: (kind, seconds) => this.startMarking(kind, seconds),
+      addFadingSpeedEffect: (factor, seconds, name) => this.race.addFadingSpeedEffect(factor, seconds, name),
+      holdStill: (seconds) => this.race.holdStill(seconds),
+      after: (seconds, action) => this.later.push(setTimeout(() => {
+        if (!this.stopped) action();
+      }, seconds * 1000)),
+      showTimer: (symbol, seconds) => this.timers.push({ symbol, until: performance.now() + seconds * 1000 }),
       leaderOtherThanMe: () => leaderOf(this.room.players.filter((p) => p.id !== this.room.selfId), (p) => this.stateOf(p)),
       sendGadget: (gadgetId, playerId) => this.room.sendEvent(playerId, { type: 'gadget', gadget: gadgetId }),
-      notify: (text) => this.notify(text),
+      notify: (text, seconds) => this.notify(text, seconds),
     };
   }
 
