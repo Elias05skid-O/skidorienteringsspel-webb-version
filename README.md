@@ -21,6 +21,12 @@ python3 -m http.server 8000
 - Farten räknas ut automatiskt av underlag och lutning, som på datorn. Knappen *Fart −/+* (10–100 %, start 50 %) ändrar kraft och tempo på en gång: 10 % är kraft 10 % och tempo 2×, 100 % är kraft 100 % och tempo 16×. Nyp med två fingrar för att zooma.
 - Ingen meddelanderuta i mitten av skärmen: pilarna vid kanterna visar var man trycker.
 
+## Flerspelarläge
+
+*Spela som spel* → *Spela mot andra* → *Spela flera med kontroller*: välj bana, anslut 1–4 Xbox-kontroller (tryck A för att gå med) och skärmen delas, en del per spelare. Fri åkning, samma fart för alla, gemensam start efter nedräkning. Topplistan överst visar vem som var först till den senaste kontrollen och hur långt efter de andra är.
+
+Kontrollen: vänster spak = åkriktning, höger spak = vrider kartan (zoomen sköts automatiskt), RT = gas, LT = broms, A = boost (laddas upp på 20 s), ☰ = meny (Fortsätt, Starta om, Välj ny bana, Avsluta). Kontrollerna läses med webbläsarens Gamepad-API; webbläsaren visar en kontroll först när en knapp på den har tryckts medan sidan är öppen. *Spela flera på håll* kommer senare.
+
 ## SkiErg
 
 Ansluts direkt med Web Bluetooth (inget Python behövs). Fungerar i Chrome och Edge på dator och Android. Kräver https (eller localhost). iPhone/iPad stöder inte Web Bluetooth.

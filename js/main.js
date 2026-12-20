@@ -1,6 +1,7 @@
 // The screens of the game: the start screen, the course list, loading, and the race. As in the Mac game.
 import { loadCatalog, loadCourse } from './course.js';
 import { startRace, SkiingMode, isTouchDevice } from './race.js';
+import { showLobby, startMultiplayer } from './multiplayer.js';
 import { bluetooth, ErgState, BOOST_STEPS, describeBoost, isDemo } from './erg.js';
 import { escapeHtml, paceText } from './format.js';
 
@@ -9,6 +10,8 @@ let stopCurrent = null;
 
 /** What the player chose last, kept while moving between the screens. */
 const chosen = { category: null, year: null, event: null, className: null, courseId: null, boost: 0 };
+/** The game controllers that joined the last race with several players, so they join again. */
+let lastPads = [];
 
 function show(html) {
   stopCurrent?.();
@@ -30,19 +33,61 @@ function showStart() {
         <button class="btn primary huge" data-mode="skierg">Spela via SkiErg</button>
       </div>
     </main>`);
-  app.querySelector('[data-mode=game]').addEventListener('click', () => showCourses(false));
-  app.querySelector('[data-mode=skierg]').addEventListener('click', () => showCourses(true));
+  app.querySelector('[data-mode=game]').addEventListener('click', showPlayChoice);
+  app.querySelector('[data-mode=skierg]').addEventListener('click', () => showCourses('skierg'));
+}
+
+// ---------------------------------------------------------------- choices
+
+/**
+ * A screen with a question and big buttons, as ChoiceView.java.
+ * @param choices [{ title, description, action }], action null for a button that cannot be pressed yet
+ */
+function showChoice(title, question, choices, onBack) {
+  show(`
+    <main class="start">
+      <div class="start-inner">
+        <h1 class="choice-title">${escapeHtml(title)}</h1>
+        <div class="question">${escapeHtml(question)}</div>
+        ${choices.map((c, i) => `
+          <button class="btn ${c.action ? 'primary' : ''} huge choice" data-choice="${i}" ${c.action ? '' : 'disabled'}>
+            ${escapeHtml(c.title)}<small>${escapeHtml(c.description)}</small>
+          </button>`).join('')}
+        <button class="btn back-button" data-action="back">← Tillbaka</button>
+      </div>
+    </main>`);
+  choices.forEach((c, i) => {
+    if (c.action) app.querySelector(`[data-choice="${i}"]`).addEventListener('click', c.action);
+  });
+  app.querySelector('[data-action=back]').addEventListener('click', onBack);
+}
+
+function showPlayChoice() {
+  showChoice('Spela som spel', 'Vill du spela själv eller mot andra?', [
+    { title: 'Spela själv', description: 'fri åkning eller följ spåren', action: () => showCourses('solo') },
+    { title: 'Spela mot andra', description: 'flerspelarläge', action: showMultiplayerChoice },
+  ], showStart);
+}
+
+function showMultiplayerChoice() {
+  showChoice('Flerspelarläge', 'Hur vill ni spela?', [
+    { title: 'Spela flera med kontroller', description: '1–4 Xbox-kontroller, skärmen delas',
+      action: () => showCourses('pads') },
+    { title: 'Spela flera på håll', description: 'kommer snart', action: null },
+  ], showPlayChoice);
 }
 
 // ---------------------------------------------------------------- course list
 
-async function showCourses(skiErg) {
+/** The course list: kind is 'solo', 'skierg' or 'pads' (several players with game controllers). */
+async function showCourses(kind) {
+  const skiErg = kind === 'skierg';
   show('<main class="loading"><div>Läser in banorna …</div><div class="spinner"></div></main>');
   let catalog;
   try {
     catalog = await loadCatalog();
   } catch (e) {
-    showProblem('Kunde inte läsa in banorna', e, () => showCourses(skiErg));
+    showProblem('Kunde inte läsa in banorna', e, () => showCourses(kind));
     return;
   }
   show(`
@@ -72,10 +117,12 @@ async function showCourses(skiErg) {
         </section>
       </div>
     </main>`);
-  app.querySelector('[data-action=back]').addEventListener('click', showStart);
+  app.querySelector('[data-action=back]').addEventListener('click',
+    kind === 'solo' ? showPlayChoice : kind === 'pads' ? showMultiplayerChoice : showStart);
   const lists = Object.fromEntries([...app.querySelectorAll('[data-list]')].map((el) => [el.dataset.list, el]));
   const startArea = app.querySelector('.start-area');
   if (skiErg) buildErgArea(startArea);
+  else if (kind === 'pads') buildPadsButton(startArea);
   else buildModeButtons(startArea);
 
   const categories = catalog.categories;
@@ -163,8 +210,16 @@ async function showCourses(skiErg) {
       </button>`).join('');
     area.classList.add('modes');
     area.querySelectorAll('[data-start]').forEach((button) => button.addEventListener('click', () => {
-      if (chosen.courseId) play(chosen.courseId, SkiingMode[button.dataset.start], null, () => showCourses(false));
+      if (chosen.courseId) play(chosen.courseId, SkiingMode[button.dataset.start], null, () => showCourses('solo'));
     }));
+  }
+
+  function buildPadsButton(area) {
+    area.innerHTML = `<button class="btn primary wide mode" data-start="pads">
+      <b>Anslut kontroller →</b><small>fri åkning, 1–4 Xbox-kontroller</small></button>`;
+    area.querySelector('[data-start]').addEventListener('click', () => {
+      if (chosen.courseId) playTogether(chosen.courseId);
+    });
   }
 
   function buildErgArea(area) {
@@ -224,7 +279,7 @@ async function showCourses(skiErg) {
     stopCurrent = unsubscribe;
     refresh();
     start.addEventListener('click', () => {
-      if (chosen.courseId) play(chosen.courseId, SkiingMode.TRAILS, chosen.boost, () => showCourses(true));
+      if (chosen.courseId) play(chosen.courseId, SkiingMode.TRAILS, chosen.boost, () => showCourses('skierg'));
     });
   }
 
@@ -263,6 +318,24 @@ async function play(courseId, mode, ergBoost, back) {
   }
   show('');
   stopCurrent = startRace(app, course, mode, ergBoost, back);
+}
+
+/** Several players with game controllers: first they join, then the race in a split screen. */
+async function playTogether(courseId) {
+  show('<main class="loading"><div>Läser in kartan …</div><div class="spinner"></div></main>');
+  let course;
+  try {
+    course = await loadCourse(courseId);
+  } catch (e) {
+    showProblem('Kunde inte öppna kartan', e, () => showCourses('pads'));
+    return;
+  }
+  show('');
+  stopCurrent = showLobby(app, course.name, lastPads, (players) => {
+    lastPads = players.map((p) => p.index);
+    show('');
+    stopCurrent = startMultiplayer(app, course, players, () => showCourses('pads'), showStart);
+  }, () => showCourses('pads'));
 }
 
 function showProblem(title, error, back) {

@@ -82,14 +82,41 @@ export function startRace(root, course, mode, ergBoost, onBack) {
   return new Race(root, course, ergBoost != null ? SkiingMode.TRAILS : mode, ergBoost, onBack).stop;
 }
 
+/**
+ * Starts one player's part of a race with several players: the free mode, steered with a game controller,
+ * drawn in the element (a part of a split screen). The race waits at the start until go().
+ * @param root the element to fill
+ * @param course the loaded course
+ * @param player { name, color: [r, g, b], padName, pad: a GamepadPlayer }
+ * @returns the race, with waitAtStart(), go(), setPaused(), status(), showOthers(), setHelp() and close()
+ */
+export function startPlayerRace(root, course, player) {
+  return new Race(root, course, SkiingMode.FREE, null, () => {}, player);
+}
+
+/** With a game controller: how fast the right stick turns the map, at most, in radians per real second. */
+const MAP_TURN_SPEED = 150 * Math.PI / 180;
+/** With a game controller: how long a boost lasts, in real seconds. */
+export const BOOST_SECONDS = 3;
+/** With a game controller: how long the boost takes to charge, in real seconds. */
+export const BOOST_CHARGE_SECONDS = 20;
+/** With a game controller: the boost gives full gas and this much more speed. */
+const BOOST_FACTOR = 1.5;
+/** How see-through the other players are on the map: 1 is solid. */
+const OTHERS_ALPHA = 0.45;
+
 class Race {
-  constructor(root, course, mode, ergBoost, onBack) {
+  constructor(root, course, mode, ergBoost, onBack, player = null) {
     this.course = course;
     this.layout = course.layout;
     this.mode = mode;
     this.erg = ergBoost != null ? { boost: ergBoost, factor: 1 + ergBoost / 100 } : null;
     this.onBack = onBack;
-    this.touch = isTouchDevice();
+    this.player = player;
+    this.others = [];
+    this.paused = false;
+    this.waitingForStart = false;
+    this.touch = !player && isTouchDevice();
     this.tempoIndex = DEFAULT_TEMPO_INDEX;
     this.pressed = new Set();
     /** The touch stick, from -1 to 1 each way on the screen, or null when it is let go. */
@@ -109,7 +136,8 @@ class Race {
     // For automatic tests: ?test in the address makes the race reachable from the console.
     if (new URLSearchParams(location.search).has('test')) window.race = this;
     this.bindInput();
-    this.updateHelp();
+    if (player) this.help = ['', ''];
+    else this.updateHelp();
     this.lastFrame = now();
     this.frame = requestAnimationFrame(() => this.tick());
   }
@@ -118,8 +146,10 @@ class Race {
 
   buildDom(root) {
     const touchClass = this.touch ? ' touch' : '';
+    const player = this.player;
     root.innerHTML = `
-      <div class="race${touchClass}">
+      <div class="race${touchClass}${player ? ' player-race' : ''}">
+        ${player ? `<header class="player-bar"><b>${escapeHtml(player.name)}</b><span class="player-detail"></span></header>` : ''}
         <header class="race-header">
           <div class="race-titles">
             <div class="race-title">${escapeHtml(this.course.name)}</div>
@@ -157,6 +187,12 @@ class Race {
     this.resultBox = root.querySelector('.result');
     this.zones = root.querySelector('.zones');
     this.touchControls = root.querySelector('.touch-controls');
+    if (player) {
+      // The colour is set here and not in the HTML: the page's security rules forbid styles written there.
+      this.root.querySelector('.player-bar').style.background = rgba(player.color, 1);
+      this.detailBox = this.root.querySelector('.player-detail');
+      this.setPlayerDetail(player.padName);
+    }
     root.querySelector('[data-action=back]').addEventListener('click', () => this.back());
     root.querySelector('[data-action=restart]').addEventListener('click', () => this.startOver());
     this.buildTouchControls();
@@ -273,6 +309,12 @@ class Race {
   // ---------------------------------------------------------------- input
 
   bindInput() {
+    if (this.player) {
+      // The keyboard belongs to the whole split screen; only the size matters here.
+      this.onResize = () => this.resize();
+      window.addEventListener('resize', this.onResize);
+      return;
+    }
     this.onKeyDown = (e) => this.keyDown(e);
     this.onKeyUp = (e) => this.pressed.delete(e.code);
     this.onBlur = () => this.pressed.clear();
@@ -464,6 +506,9 @@ class Race {
     this.shownPunches = 0;
     this.toast = null;
     this.cameraPlaced = false;
+    this.userTurn = 0;
+    this.boostCharge = 0;
+    this.boostLeft = 0;
     this.resultShown = false;
     this.resultBox.classList.add('hidden');
   }
@@ -471,12 +516,20 @@ class Race {
   tick() {
     if (!this.running) return;
     const t = now();
-    const seconds = Math.min(MAX_FRAME_SECONDS, t - this.lastFrame) * this.tempo();
+    if (this.paused) {
+      this.lastFrame = t;
+      this.draw();
+      this.frame = requestAnimationFrame(() => this.tick());
+      return;
+    }
+    const realSeconds = Math.min(MAX_FRAME_SECONDS, t - this.lastFrame);
+    const seconds = realSeconds * this.tempo();
     this.lastFrame = t;
     const at = this.skier.position;
     const trail = this.course.trailAt(at.x, at.y);
     let grade;
-    if (this.erg) grade = this.skiWithErg(at, seconds, t);
+    if (this.player) grade = this.skiWithPad(at, trail, seconds, realSeconds);
+    else if (this.erg) grade = this.skiWithErg(at, seconds, t);
     else if (this.mode === SkiingMode.TRAILS) grade = this.skiAlongTrail(at, trail, seconds);
     else grade = this.skiFreely(at, trail, seconds);
     if (this.started && !this.finished) this.progress.update(at, this.skier.position, this.skier.raceSeconds);
@@ -488,12 +541,86 @@ class Race {
 
   tempo() {
     if (this.erg) return 1;
+    if (this.player) return TEMPOS[DEFAULT_TEMPO_INDEX];
     if (this.touch) {
       // Evenly in steps: each 10 % up goes the same share faster, from 2× at 10 % to 16× at 100 %.
       const share = (this.effort - TOUCH_MIN) / (100 - TOUCH_MIN);
       return TOUCH_SLOWEST_TEMPO * (TOUCH_FASTEST_TEMPO / TOUCH_SLOWEST_TEMPO) ** share;
     }
     return TEMPOS[this.tempoIndex];
+  }
+
+  /**
+   * The free mode with a game controller: the stick gives the way on the screen, the gas the speed and the
+   * brake slows down; with the stick let go the skier keeps the heading. A gives a boost once it has charged.
+   */
+  skiWithPad(at, trail, seconds, realSeconds) {
+    const pad = this.player.pad;
+    const turnBy = pad.mapTurn() * MAP_TURN_SPEED * realSeconds;
+    this.userTurn += turnBy;
+    this.cameraTurn = (this.cameraTurn || 0) + turnBy;
+    const stick = pad.stick();
+    let dirX = 0;
+    let dirY = 0;
+    if (stick.x !== 0 || stick.y !== 0) {
+      const turn = this.cameraTurn || 0;
+      dirX = stick.x * Math.cos(turn) - stick.y * Math.sin(turn);
+      dirY = stick.x * Math.sin(turn) + stick.y * Math.cos(turn);
+    }
+    const grade = this.gradeAt(at, dirX, dirY);
+    const racing = this.started && !this.waitingForStart && !this.finished;
+    if (pad.takeBoostPress() && racing && this.boostCharge >= 1) {
+      this.boostCharge = 0;
+      this.boostLeft = BOOST_SECONDS;
+    }
+    if (this.boostLeft > 0) this.boostLeft = Math.max(0, this.boostLeft - realSeconds);
+    else if (racing) this.boostCharge = Math.min(1, this.boostCharge + realSeconds / BOOST_CHARGE_SECONDS);
+    if (racing) {
+      const gas = this.boostLeft > 0 ? BOOST_FACTOR : pad.throttle();
+      this.skier.drive(dirX, dirY, this.speed(trail, grade) * gas, pad.brake(), seconds,
+        this.course.metersPerPixel, this.course.width, this.course.height);
+    }
+    return grade;
+  }
+
+  /** Back at the start, waiting for a start together with others: nothing moves until go(). */
+  waitAtStart() {
+    this.startOver();
+    this.waitingForStart = true;
+  }
+
+  /** Starts the clock and lets the skier move. */
+  go() {
+    this.waitingForStart = false;
+    this.started = true;
+  }
+
+  /** While paused nothing moves and the clock stands still. */
+  setPaused(pause) {
+    this.paused = pause;
+  }
+
+  /** What the others need to know: where the skier is, and the times at the controls. */
+  status() {
+    return {
+      position: this.skier.position, heading: this.skier.heading, punchTimes: this.progress.punchTimes,
+      raceSeconds: this.skier.raceSeconds, finished: this.finished,
+    };
+  }
+
+  /** The other players, drawn as see-through arrows: [{ position, heading, color, label }]. */
+  showOthers(others) {
+    this.others = others;
+  }
+
+  /** The help at the bottom: before the start and while skiing. */
+  setHelp(beforeStart, whileSkiing) {
+    this.help = [beforeStart, whileSkiing];
+  }
+
+  /** The text next to the player's name, such as the controller's name. */
+  setPlayerDetail(text) {
+    if (this.detailBox) this.detailBox.textContent = text;
   }
 
   skiFreely(at, trail, seconds) {
@@ -707,9 +834,11 @@ class Race {
     this.drawCourse(g);
     g.restore();
     if (this.layout.joinedLegs.size > 0) this.drawNumbers(g);
+    this.drawOthers(g);
     this.drawTail(g);
     if (this.clickTarget) this.drawMoveTarget(g, this.mapToScreen(this.clickTarget));
-    this.drawArrow(g, this.mapToScreen(this.skier.position), this.skier.heading - this.cameraTurn);
+    this.drawArrow(g, this.mapToScreen(this.skier.position), this.skier.heading - this.cameraTurn,
+      this.player ? this.player.color : TAIL);
     this.drawPanels();
   }
 
@@ -766,7 +895,8 @@ class Race {
     const from = leg === 0 ? this.layout.start : controls[leg - 1];
     const to = leg < controls.length ? controls[leg] : finish;
     const length = Math.max(distance(from, to), controlRadius * 4);
-    const turn = Math.atan2(to.x - from.x, from.y - to.y);
+    // With a game controller only the player turns the map (north up at the start).
+    const turn = this.player ? this.userTurn : Math.atan2(to.x - from.x, from.y - to.y);
     const fit = Math.min(H * LEG_SHARE / length, W * 0.9 / length);
     let zoom = clamp(fit * this.userZoom, MIN_ZOOM, MAX_ZOOM);
     let x = (from.x + to.x) / 2;
@@ -913,10 +1043,31 @@ class Race {
     g.stroke();
   }
 
-  drawArrow(g, at, heading) {
+  /** The other players, see-through with their number, so the player's own arrow stands out. */
+  drawOthers(g) {
+    if (this.others.length === 0) return;
+    g.save();
+    g.font = 'bold 14px system-ui, sans-serif';
+    g.textBaseline = 'alphabetic';
+    for (const other of this.others) {
+      const p = this.mapToScreen(other.position);
+      g.globalAlpha = OTHERS_ALPHA;
+      this.drawArrow(g, p, other.heading - this.cameraTurn, other.color, 0.85);
+      g.globalAlpha = 0.8;
+      g.lineWidth = 3;
+      g.strokeStyle = 'white';
+      g.strokeText(other.label, p.x + 11, p.y - 9);
+      g.fillStyle = rgba(other.color.map((c) => Math.round(c * 0.7)), 1);
+      g.fillText(other.label, p.x + 11, p.y - 9);
+    }
+    g.restore();
+  }
+
+  drawArrow(g, at, heading, color = TAIL, size = 1) {
     g.save();
     g.translate(at.x, at.y);
     g.rotate(heading);
+    g.scale(size, size);
     g.beginPath();
     g.moveTo(0, -14);
     g.lineTo(9, 10);
@@ -927,7 +1078,7 @@ class Race {
     g.lineJoin = 'round';
     g.strokeStyle = 'white';
     g.stroke();
-    g.fillStyle = rgba(TAIL, 1);
+    g.fillStyle = rgba(color, 1);
     g.fill();
     g.restore();
   }
@@ -940,7 +1091,10 @@ class Race {
     const grade = Number.isNaN(this.grade) ? 'okänd (ingen höjddata)'
       : `${this.grade >= 0 ? '+' : ''}${Math.round(this.grade)} %`.replace('+-', '-');
     // Each line has a name, so that small screens can leave some out (see style.css).
-    const lines = [
+    const lines = this.player ? [
+      ['next', this.finished ? 'I mål!' : next < controls.length ? `Nästa: kontroll ${next + 1} av ${controls.length}` : 'Nästa: mål'],
+      ['speed', `Fart: ${(this.finished ? 0 : this.skier.speedKmh).toFixed(1)} km/h`],
+    ] : [
       ['next', this.finished ? 'I mål!' : next < controls.length ? `Nästa: kontroll ${next + 1} av ${controls.length}` : 'Nästa: mål'],
       ['speed', `Fart: ${(this.finished ? 0 : this.skier.speedKmh).toFixed(1)} km/h`],
       ['ground', `Underlag: ${this.trail.name}`],
@@ -950,7 +1104,16 @@ class Race {
     ].filter(([, text]) => text !== null);
     const erg = this.ergText();
     let extra;
-    if (erg) {
+    if (this.player) {
+      const gas = Math.round(this.player.pad.throttle() * 100);
+      const boosting = this.boostLeft > 0;
+      const ready = this.boostCharge >= 1;
+      const boostText = boosting ? 'BOOST!' : ready ? 'Boost redo – tryck A' : `Boost laddas ${Math.floor(this.boostCharge * 100)} %`;
+      extra = `<div class="effort"><b>Gas: ${gas} %</b><span> (RT gas, LT broms)</span>
+        <div class="bar"><div class="good gas"></div></div></div>
+        <div class="effort boost-meter${boosting ? ' on' : ready ? ' ready' : ''}"><b>${boostText}</b>
+        <div class="bar"><div class="boost-fill"></div></div></div>`;
+    } else if (erg) {
       extra = `<div class="erg-lines"><b>${escapeHtml(erg[0])}</b><b>${escapeHtml(erg[1])}</b></div>`;
     } else if (this.touch) {
       // The Fart button at the bottom shows the percent already.
@@ -964,7 +1127,10 @@ class Race {
       + lines.map(([name, text]) => `<div class="line-${name}">${escapeHtml(text)}</div>`).join('') + extra);
     // The width is set here and not in the HTML: the page's security rules forbid styles written in the HTML.
     const bar = this.infoBox.querySelector('.bar div');
-    if (bar) bar.style.width = this.effort + '%';
+    if (this.player) {
+      bar.style.width = Math.round(this.player.pad.throttle() * 100) + '%';
+      this.infoBox.querySelector('.boost-fill').style.width = (this.boostLeft > 0 ? 100 : this.boostCharge * 100) + '%';
+    } else if (bar) bar.style.width = this.effort + '%';
 
     // Split times: a few rows around the current one on small screens.
     const rows = controls.length + 1;
@@ -1023,6 +1189,16 @@ class Race {
   showResult() {
     this.resultShown = true;
     const time = this.progress.punchTimes[this.progress.punchTimes.length - 1];
+    if (this.player) {
+      this.resultBox.innerHTML = `
+        <div class="result-card">
+          <div class="result-title">Mål!</div>
+          <div class="result-time">${formatTime(time)}</div>
+          <div>Vänta på de andra  ·  ☰ = meny</div>
+        </div>`;
+      this.resultBox.classList.remove('hidden');
+      return;
+    }
     this.resultBox.innerHTML = `
       <div class="result-card">
         <div class="result-title">Mål!</div>

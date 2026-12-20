@@ -4,6 +4,10 @@ export const TAIL_SECONDS = 30;
 const SPEED_UP_SECONDS = 1.5;
 const SLOW_DOWN_SECONDS = 0.6;
 const TAIL_STEP_SECONDS = 0.2;
+/** With a game controller: how quickly the skier glides to a lower speed with less gas, in seconds. */
+const GLIDE_SECONDS = 2.5;
+/** With a game controller: how quickly the skier stops with the brake fully pressed, in seconds. */
+const BRAKE_SECONDS = 0.35;
 
 export class Skier {
   constructor(start, heading = 0) {
@@ -24,6 +28,22 @@ export class Skier {
     const steering = dirX !== 0 || dirY !== 0;
     if (steering) this.heading = Math.atan2(dirX, -dirY);
     const pixels = this.changeSpeed(steering ? targetKmh : 0, seconds, metersPerPixel);
+    this.x = Math.max(0, Math.min(mapWidth - 1, this.x + Math.sin(this.heading) * pixels));
+    this.y = Math.max(0, Math.min(mapHeight - 1, this.y - Math.cos(this.heading) * pixels));
+    this.passTime(seconds);
+  }
+
+  /**
+   * As with a game controller: speeds up towards the speed the gas gives, glides slowly down to it with less
+   * gas, and stops quicker the harder the brake is pressed. A direction of (0, 0) keeps the heading.
+   */
+  drive(dirX, dirY, targetKmh, brake, seconds, metersPerPixel, mapWidth, mapHeight) {
+    if (dirX !== 0 || dirY !== 0) this.heading = Math.atan2(dirX, -dirY);
+    const timeConstant = targetKmh > this.speedKmh ? SPEED_UP_SECONDS : GLIDE_SECONDS;
+    this.speedKmh += (targetKmh - this.speedKmh) * (1 - Math.exp(-seconds / timeConstant));
+    if (brake > 0) this.speedKmh *= Math.exp(-seconds * brake / BRAKE_SECONDS);
+    if (targetKmh <= 0 && this.speedKmh < 0.3) this.speedKmh = 0;
+    const pixels = (this.speedKmh / 3.6) * seconds / metersPerPixel;
     this.x = Math.max(0, Math.min(mapWidth - 1, this.x + Math.sin(this.heading) * pixels));
     this.y = Math.max(0, Math.min(mapHeight - 1, this.y - Math.cos(this.heading) * pixels));
     this.passTime(seconds);

@@ -290,3 +290,76 @@ h1, h2, h3 { margin: 0; }
   .stick { width: 116px; height: 116px; }
   .stick-knob { width: 50px; height: 50px; margin: -25px 0 0 -25px; }
 }
+
+/* ---------------------------------------------------------------- choices (Spela själv / mot andra) */
+
+.choice-title { font-size: clamp(32px, 6vw, 52px); }
+.btn.choice { height: auto; min-height: 92px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 14px; }
+.btn.choice small { font-size: 15px; font-weight: 400; opacity: 0.9; }
+.btn.choice:first-of-type { margin-top: 26px; }
+.back-button { margin-top: 26px; min-width: 180px; height: 48px; }
+
+/* ---------------------------------------------------------------- several players: joining */
+
+.lobby {
+  min-height: 100vh; min-height: 100dvh; padding: 30px 24px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 14px; text-align: center;
+}
+.lobby h1 { font-size: clamp(32px, 6vw, 44px); }
+.lobby-course { font-size: 19px; margin-top: -8px; }
+.lobby-how { font-size: 17px; margin-top: 10px; }
+.slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; width: min(1100px, 100%); margin: 8px 0; }
+.slot {
+  background: var(--card); border: 1.5px solid var(--border); border-radius: var(--radius); padding: 16px;
+  min-height: 160px; text-align: left; color: var(--muted); display: flex; flex-direction: column; gap: 16px;
+}
+.slot b { font-size: 22px; }
+.slot.taken { color: #fff; border-color: transparent; }
+.lobby-status { font-size: 15px; }
+.lobby-pairing { font-size: 13px; max-width: 760px; }
+.lobby-rules { font-size: 16px; max-width: 900px; margin-top: 8px; }
+.lobby-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: min(560px, 100%); margin-top: 10px; }
+.lobby-buttons .btn { height: 54px; font-size: 17px; }
+@media (max-width: 760px) {
+  .slots { grid-template-columns: repeat(2, 1fr); }
+  .slot { min-height: 110px; }
+}
+
+/* ---------------------------------------------------------------- several players: the split screen */
+
+.multi { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--title); }
+.multi-header {
+  display: flex; align-items: center; gap: 16px; padding: 8px 16px; background: var(--background);
+  padding-top: max(8px, env(safe-area-inset-top));
+}
+.multi-header .race-titles { flex-shrink: 0; }
+.multi-board { flex: 1; text-align: center; font-size: 15px; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 22px; }
+.multi-board .big { font-size: 22px; }
+.multi-board .behind { color: var(--muted); }
+.multi-grid { flex: 1; display: grid; gap: 4px; min-height: 0; }
+.multi-grid.players-1 { grid-template: 1fr / 1fr; }
+.multi-grid.players-2 { grid-template: 1fr / 1fr 1fr; }
+.multi-grid.players-3, .multi-grid.players-4 { grid-template: 1fr 1fr / 1fr 1fr; }
+.multi-part { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.multi-help { background: var(--background); display: flex; flex-direction: column; justify-content: center; padding: 30px; font-size: 17px; line-height: 1.5; }
+.multi-help b { font-size: 22px; }
+
+/* One player's part: no header of its own but a bar in the player's colour. */
+.race.player-race { position: absolute; inset: 0; }
+.player-race .race-header, .player-race .splits, .player-race .touch-controls, .player-race .zones { display: none !important; }
+.player-bar { display: flex; align-items: baseline; gap: 14px; padding: 5px 12px; color: #fff; font-size: 13px; }
+.player-bar b { font-size: 18px; }
+.player-race .info { width: 250px; }
+.boost-meter b { color: var(--muted); }
+.boost-meter.ready b, .boost-meter.on b { color: rgb(120, 40, 200); }
+.boost-fill { background: rgb(160, 120, 220); }
+.boost-meter.ready .boost-fill { background: rgb(120, 40, 200); }
+.boost-meter.on .boost-fill { background: rgb(120, 40, 200); animation: pulse 0.5s ease-in-out infinite alternate; }
+@keyframes pulse { from { opacity: 0.55; } to { opacity: 1; } }
+
+.multi-menu { position: absolute; inset: 0; background: rgba(10, 25, 45, 0.6); display: flex; align-items: center; justify-content: center; }
+.menu-card { background: var(--background); border-radius: 24px; padding: 26px 30px 20px; width: min(460px, 92%); display: flex; flex-direction: column; gap: 10px; text-align: center; }
+.menu-card h2 { font-size: 30px; margin-bottom: 8px; }
+.menu-options { display: flex; flex-direction: column; gap: 10px; }
+.btn.menu-option { height: 56px; font-size: 20px; }
+.menu-hint { font-size: 14px; margin-top: 8px; }
