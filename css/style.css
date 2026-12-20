@@ -216,6 +216,20 @@ h1, h2, h3 { margin: 0; }
   position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 10px; align-items: center;
   justify-content: center; flex-wrap: wrap; padding: 10px 12px; padding-bottom: max(10px, env(safe-area-inset-bottom));
 }
+/* Fri åkning on a touch screen: the stick at the left, Fart at the right. */
+.race.touch .touch-controls.with-stick { justify-content: space-between; align-items: flex-end; pointer-events: none; }
+.race.touch .touch-controls.with-stick > * { pointer-events: auto; }
+.stick {
+  position: relative; width: 132px; height: 132px; border-radius: 50%; touch-action: none; flex: none;
+  background: rgba(255, 255, 255, 0.55); border: 2px solid rgba(20, 60, 110, 0.35);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+}
+.stick-knob {
+  position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px;
+  border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  transition: transform 0.12s ease-out; pointer-events: none;
+}
+.stick.held .stick-knob { transition: none; }
 .btn.big { min-width: 120px; height: 60px; font-size: 22px; }
 .btn.go { background: var(--accent); border-color: var(--accent); color: #fff; }
 .stepper {
@@ -273,4 +287,6 @@ h1, h2, h3 { margin: 0; }
   .stepper > span { grid-column: 1 / 4; text-align: center; }
   .stepper .btn { width: 36px; height: 36px; font-size: 19px; }
   .stepper b { min-width: 0; font-size: 13px; }
+  .stick { width: 116px; height: 116px; }
+  .stick-knob { width: 50px; height: 50px; margin: -25px 0 0 -25px; }
 }

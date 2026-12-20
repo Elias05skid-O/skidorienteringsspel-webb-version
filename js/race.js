@@ -2,7 +2,8 @@
 // slope they are on, moves them and draws the map. A port of RaceController.java and RaceView.java.
 //
 // On a computer it is played as the Mac game: the keyboard and the mouse. On a touch screen:
-//   Fri åkning:    tap the map where to ski, as with the mouse.
+//   Fri åkning:    a stick at the bottom left steers: the way it is pushed, on the screen, is the way to ski,
+//                  and the further out, the faster (up to the Fart setting). Let go and the skier stops.
 //   Följ spåren:   tap the left, right, top or bottom part of the screen for left, right, straight on and
 //                  turn around (the arrow keys), and the Åk/Stanna button (the space bar).
 //   SkiErg:        as Följ spåren; without a SkiErg the Drag button is one pull (the space bar).
@@ -28,6 +29,10 @@ const START_TRAIL_DISTANCE = 60;
 const TURN_PIXELS = 4;
 const NORMAL_EFFORT = 50;
 const EFFORT_STEP = 10;
+/** The touch stick: how far the knob can go from the middle, as a share of the ring's width. */
+const STICK_REACH = 0.36;
+/** The touch stick counts as let go this close to the middle, as a share of the reach. */
+const STICK_DEAD_ZONE = 0.15;
 /** The touch screen's Fart: from effort 10 % at tempo 2× to effort 100 % at tempo 16×. */
 const TOUCH_MIN = 10;
 const TOUCH_SLOWEST_TEMPO = 2;
@@ -87,6 +92,8 @@ class Race {
     this.touch = isTouchDevice();
     this.tempoIndex = DEFAULT_TEMPO_INDEX;
     this.pressed = new Set();
+    /** The touch stick, from -1 to 1 each way on the screen, or null when it is let go. */
+    this.stick = null;
     this.userZoom = 1;
     this.cameraPlaced = false;
     this.shownPunches = 0;
@@ -156,10 +163,15 @@ class Race {
     this.resize();
   }
 
-  /** The buttons for phones and tablets: Fart, and Åk/Stanna or Drag. */
+  /** The buttons for phones and tablets: the stick, Fart, and Åk/Stanna or Drag. */
   buildTouchControls() {
     const box = this.touchControls;
     const parts = [];
+    const withStick = this.mode === SkiingMode.FREE && !this.erg;
+    if (withStick) {
+      parts.push('<div class="stick" aria-label="Styrspak"><div class="stick-knob"></div></div>');
+      box.classList.add('with-stick');
+    }
     if (this.mode === SkiingMode.TRAILS && !this.erg) {
       parts.push('<button class="btn big go" data-touch="go">Åk</button>');
     }
@@ -186,6 +198,48 @@ class Race {
       });
     });
     box.addEventListener('pointerdown', (e) => e.stopPropagation());
+    if (withStick) this.bindStick(box.querySelector('.stick'));
+  }
+
+  /** The touch stick: the finger drags the knob, which stays inside the ring; let go, it goes back. */
+  bindStick(stick) {
+    const knob = stick.querySelector('.stick-knob');
+    let finger = null;
+    const move = (e) => {
+      const box = stick.getBoundingClientRect();
+      let dx = e.clientX - (box.left + box.width / 2);
+      let dy = e.clientY - (box.top + box.height / 2);
+      const reach = box.width * STICK_REACH;
+      const length = Math.hypot(dx, dy);
+      if (length > reach) {
+        dx *= reach / length;
+        dy *= reach / length;
+      }
+      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      this.stick = { x: dx / reach, y: dy / reach };
+    };
+    const release = (e) => {
+      if (e.pointerId !== finger) return;
+      finger = null;
+      this.stick = null;
+      knob.style.transform = '';
+      stick.classList.remove('held');
+    };
+    stick.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (finger !== null) return;
+      finger = e.pointerId;
+      stick.setPointerCapture(e.pointerId);
+      stick.classList.add('held');
+      move(e);
+    });
+    stick.addEventListener('pointermove', (e) => {
+      if (e.pointerId === finger) move(e);
+    });
+    stick.addEventListener('pointerup', release);
+    stick.addEventListener('pointercancel', release);
+    stick.addEventListener('lostpointercapture', release);
   }
 
   resize() {
@@ -308,10 +362,8 @@ class Race {
 
   /** A tap on a touch screen: where to ski in the free mode, a way to go in the other modes. */
   tapped(x, y) {
-    if (this.mode === SkiingMode.FREE) {
-      this.mapClicked(x, y);
-      return;
-    }
+    // In the free mode the stick steers, not taps on the map.
+    if (this.mode === SkiingMode.FREE) return;
     // The screen is split corner to corner into four parts: left, right, top and bottom.
     const dx = (x - this.width / 2) / this.width;
     const dy = (y - this.height / 2) / this.height;
@@ -451,7 +503,18 @@ class Race {
     const turn = this.cameraTurn || 0;
     let dirX = keyX * Math.cos(turn) - keyY * Math.sin(turn);
     let dirY = keyX * Math.sin(turn) + keyY * Math.cos(turn);
-    if (keyX !== 0 || keyY !== 0) {
+    // The touch stick: its direction on the screen, and how far out it is gives the share of the speed.
+    let share = 1;
+    const stickLength = this.stick ? Math.hypot(this.stick.x, this.stick.y) : 0;
+    if (keyX === 0 && keyY === 0 && stickLength > STICK_DEAD_ZONE) {
+      const x = this.stick.x / stickLength;
+      const y = this.stick.y / stickLength;
+      dirX = x * Math.cos(turn) - y * Math.sin(turn);
+      dirY = x * Math.sin(turn) + y * Math.cos(turn);
+      share = Math.min(1, (stickLength - STICK_DEAD_ZONE) / (1 - STICK_DEAD_ZONE));
+      this.clickTarget = null;
+      this.started = true;
+    } else if (keyX !== 0 || keyY !== 0) {
       this.clickTarget = null;
       this.started = true;
     } else if (this.clickTarget) {
@@ -466,7 +529,7 @@ class Race {
     }
     const grade = this.gradeAt(at, dirX, dirY);
     if (this.started && !this.finished) {
-      this.skier.advance(dirX, dirY, this.speed(trail, grade), seconds, this.course.metersPerPixel,
+      this.skier.advance(dirX, dirY, this.speed(trail, grade) * share, seconds, this.course.metersPerPixel,
         this.course.width, this.course.height);
       if (this.clickTarget && passed(at, this.skier.position, this.clickTarget)) {
         // There: stop on the spot, as in a game where you click to walk.
@@ -571,8 +634,8 @@ class Race {
             + 'Q / E fart  ·  + / − tempo  ·  R börja om'];
     } else {
       this.help = touch
-        ? ['Tryck på kartan dit du vill åka  ·  ta kontrollerna i ordning',
-          'Tryck på kartan dit du vill åka  ·  nyp med två fingrar för att zooma']
+        ? ['Styr med spaken nere till vänster  ·  ta kontrollerna i ordning',
+          'Spaken styr – längre ut går fortare  ·  nyp med två fingrar för att zooma']
         : ['Klicka på kartan dit du vill åka, eller tryck på en piltangent  ·  ta kontrollerna i ordning',
           'Styr: klicka på kartan eller piltangenterna / W A S D  ·  Q / E fart  ·  + / − tempo  ·  '
             + 'R börja om  ·  scrolla för zoom'];
