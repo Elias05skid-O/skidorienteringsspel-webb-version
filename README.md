@@ -38,7 +38,7 @@ I banvalet väljer ledaren *Utan prylar* eller *Med prylar*. Med prylar finns en
 - 🚜 *Frans Wickbom kör upp spår* – 20 s: där du genar blir det ett grönt streckat spår med smalspårsfart, som alla kan använda loppet ut (och som spårhjälpen följer).
 - 🎿 *Valla skidorna med fluor* – du står still 2 s och vallar, sedan +70 % fart som avtar till inget under en minut.
 - 🛑 *Bromsslada* – 20 s med 10 % lägre fart, men spåret du åker i blir gult: för de andra är det som om spåret inte fanns (genfart).
-- ❄️ *Snöboll* – kastas på den som leder, som står still i 4 s; ledaren kan inte få den.
+- ❄️ *Snöboll* – kastas på den som leder, som står still i 5 s; ledaren kan inte få den.
 
 Prylarna finns i `js/online/gadgets.js` (en post per pryl: `use`, `hit` för sådana som träffar andra, och `weight(placering)` för hur troligt det är att få den – just nu lika för alla utom snöbollen). Streck på kartan: `js/online/marks.js`.
 

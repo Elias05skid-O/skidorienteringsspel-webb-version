@@ -82,7 +82,7 @@ export const GADGETS = [
     id: 'snowball',
     symbol: '❄️',
     name: 'Snöboll',
-    description: 'Kastas på den som leder, som stannar och inte kan röra sig på 4 sekunder. Den som själv leder '
+    description: 'Kastas på den som leder, som stannar och inte kan röra sig på 5 sekunder. Den som själv leder '
       + 'kan inte få snöbollen.',
     weight: (place) => (place === 1 ? 0 : 1),
     use(game) {
@@ -93,9 +93,9 @@ export const GADGETS = [
       } else game.notify('Ingen att kasta på');
     },
     hit(game, fromName) {
-      game.holdStill(4);
-      game.showTimer('❄️', 4);
-      game.notify(`Träffad av en snöboll från ${fromName}! Du står still i 4 sekunder`, 4);
+      game.holdStill(5);
+      game.showTimer('❄️', 5);
+      game.notify(`Träffad av en snöboll från ${fromName}! Du står still i 5 sekunder`, 4);
     },
   },
 ];

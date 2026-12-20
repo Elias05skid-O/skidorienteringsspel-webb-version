@@ -47,13 +47,23 @@ const ARRIVED_PIXELS = 1.5;
 const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 4;
 const FOLLOW_ZOOM = 1.5;
-const LEG_SHARE = 0.6;
+/** The skier and the next control fill at most this share of the screen's width and height … */
+const FRAME_WIDTH = 0.8;
+const FRAME_HEIGHT = 0.55;
+/** The frame sits this share of the screen's height above the middle: the bottom has the buttons and the help. */
+const FRAME_LIFT = 0.07;
+/** … with this much room round them, in control radiuses … */
+const FRAME_PAD = 2.5;
+/** … and never closer in than this many control radiuses across, so there is always some map round them. */
+const FRAME_MIN = 12;
 const FREE_SHARE_X = 0.38;
 const FREE_SHARE_Y = 0.36;
 const READ_AHEAD_SHARE = 0.35;
 const READ_AHEAD_WIDTH = 0.7;
 const READ_AHEAD_HEIGHT = 0.7;
-const CAMERA_SECONDS = 0.35;
+/** How quickly the camera follows: moving and turning, and zooming (the player's own zoom is at once). */
+const CAMERA_SECONDS = 0.25;
+const ZOOM_SECONDS = 0.15;
 const TOAST_SECONDS = 3;
 
 const TAIL = [225, 30, 45];
@@ -1038,18 +1048,28 @@ class Race {
       [this.cameraX, this.cameraY, this.cameraTurn, this.cameraZoom] = target;
       this.cameraPlaced = true;
     } else {
+      // A pinch or the scroll wheel zooms at once, so the map follows the fingers.
+      if (this.shownUserZoom && this.userZoom !== this.shownUserZoom) {
+        this.cameraZoom = clamp(this.cameraZoom * this.userZoom / this.shownUserZoom, MIN_ZOOM, MAX_ZOOM);
+      }
       const seconds = Math.min(0.1, t - this.cameraTime);
       const step = 1 - Math.exp(-seconds / CAMERA_SECONDS);
+      const zoomStep = 1 - Math.exp(-seconds / ZOOM_SECONDS);
       this.cameraX += (target[0] - this.cameraX) * step;
       this.cameraY += (target[1] - this.cameraY) * step;
       const turn = target[2] - this.cameraTurn;
       this.cameraTurn += Math.atan2(Math.sin(turn), Math.cos(turn)) * step;
-      this.cameraZoom += (target[3] - this.cameraZoom) * step;
+      this.cameraZoom += (target[3] - this.cameraZoom) * zoomStep;
     }
+    this.shownUserZoom = this.userZoom;
     this.cameraTime = t;
   }
 
-  /** The middle of the current leg, turned so the leg points up and zoomed to fit, as in RaceView.java. */
+  /**
+   * Turned so the leg points up, and framing the skier and the next control: zooming in slowly as the skier
+   * gets near the control, so what is skied already goes off the screen but the control is always on it.
+   * Near the control the one after comes in too. As in RaceView.java.
+   */
   cameraTarget() {
     // Watching someone else: the camera follows them, as turned and zoomed as it is.
     if (this.watched) return [this.watched.x, this.watched.y, this.cameraTurn, this.cameraZoom];
@@ -1063,12 +1083,19 @@ class Race {
     const length = Math.max(distance(from, to), controlRadius * 4);
     // With a game controller only the player turns the map (north up at the start).
     const turn = this.player ? this.userTurn : Math.atan2(to.x - from.x, from.y - to.y);
-    const fit = Math.min(H * LEG_SHARE / length, W * 0.9 / length);
-    let zoom = clamp(fit * this.userZoom, MIN_ZOOM, MAX_ZOOM);
-    let x = (from.x + to.x) / 2;
-    let y = (from.y + to.y) / 2;
     const cos = Math.cos(turn);
     const sin = Math.sin(turn);
+    // The box round the skier and the control, on the turned screen.
+    const toRight = (p) => p.x * cos + p.y * sin;
+    const toDown = (p) => -p.x * sin + p.y * cos;
+    const framePad = controlRadius * FRAME_PAD;
+    const frameMin = controlRadius * FRAME_MIN;
+    const frameWidth = Math.max(Math.abs(toRight(skier) - toRight(to)) + 2 * framePad, frameMin);
+    const frameHeight = Math.max(Math.abs(toDown(skier) - toDown(to)) + 2 * framePad, frameMin);
+    let zoom = clamp(Math.min(W * FRAME_WIDTH / frameWidth, H * FRAME_HEIGHT / frameHeight) * this.userZoom,
+      MIN_ZOOM, MAX_ZOOM);
+    let x = (skier.x + to.x) / 2;
+    let y = (skier.y + to.y) / 2;
 
     const after = leg < controls.length - 1 ? controls[leg + 1] : leg === controls.length - 1 ? finish : null;
     const readAhead = Math.max(length * READ_AHEAD_SHARE, controlRadius * 4);
@@ -1101,6 +1128,8 @@ class Race {
       zoom += (boxZoom - zoom) * eased;
     }
 
+    x -= sin * H * FRAME_LIFT / zoom;
+    y += cos * H * FRAME_LIFT / zoom;
     const dx = skier.x - x;
     const dy = skier.y - y;
     const right = dx * cos + dy * sin;
