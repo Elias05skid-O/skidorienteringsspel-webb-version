@@ -5,21 +5,37 @@
 //   host → guest   WELCOME { you, code, courseId, courseName, players }
 //   host → guest   REFUSED { reason }                           and the connection is closed
 //   host → all     PLAYERS { players }                          someone joined or left
+//   guest → host   PROFILE { profile }                          the guest chose a skier (Välj spelare)
 //   host → all     START   { countdown }                        the race starts in countdown seconds
 //   guest → host   STATE   { state }                            where the guest's skier is
 //   host → all     STATES  { states: { playerId: state } }      where everyone is
+//   guest → host   EVENT   { to, event }                        something for another player, such as a gadget
+//   host → guest   EVENT   { from, event }                      to: a player's id, or 'all' for everyone else
 //   host → all     CLOSED  { reason }                           the leader left: the room is gone
 //
 // Everything that comes from another device is checked here before the game uses it.
 import { profileFromData } from '../profile.js';
 
 /** Raised when the messages change so that older versions of the page cannot play with newer ones. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export const Msg = Object.freeze({
   HELLO: 'hello', WELCOME: 'welcome', REFUSED: 'refused', PLAYERS: 'players', START: 'start',
-  STATE: 'state', STATES: 'states', CLOSED: 'closed',
+  STATE: 'state', STATES: 'states', CLOSED: 'closed', PROFILE: 'profile', EVENT: 'event',
 });
+
+/** The most an event (see EVENT) may be, as JSON. */
+const MAX_EVENT_LENGTH = 2000;
+
+/** An event for another player: a plain object with a type, not too big; or null. */
+export function cleanEvent(event) {
+  if (!isObject(event) || typeof event.type !== 'string') return null;
+  try {
+    return JSON.stringify(event).length <= MAX_EVENT_LENGTH ? JSON.parse(JSON.stringify(event)) : null;
+  } catch {
+    return null;
+  }
+}
 
 const NAME_LENGTH = 16;
 const MAX_PUNCHES = 200;

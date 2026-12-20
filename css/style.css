@@ -430,3 +430,12 @@ h1, h2, h3 { margin: 0; }
   .online-game .info { top: 62px; }
   .online-game .race.with-corner-menu .splits { top: 62px; }
 }
+
+/* Välj spelare */
+.skier-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; width: 100%; margin-top: 18px; }
+.btn.skier { height: auto; min-height: 110px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px; }
+.btn.skier b { font-size: 22px; }
+.btn.skier small { font-size: 13px; font-weight: 400; color: var(--muted); }
+.btn.skier.chosen { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.skier.chosen small { color: rgba(255, 255, 255, 0.9); }
+.remote .btn.huge[data-action=choose] { margin-top: 4px; }

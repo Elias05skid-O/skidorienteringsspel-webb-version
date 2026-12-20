@@ -4,6 +4,7 @@ import { HostRoom, GuestRoom, cleanRoomCode, isRoomCode } from './room.js';
 import { startOnlineGame } from './onlineGame.js';
 import { chooseTransport } from '../net/transport.js';
 import { STANDARD_PROFILE } from '../profile.js';
+import { SKIERS, describeSkier, displayName } from '../skiers.js';
 import { escapeHtml } from '../format.js';
 import { cssColor } from '../playerColors.js';
 
@@ -115,37 +116,15 @@ async function joinRoom(app, nav, name, code) {
   }
 }
 
-/** The waiting room: the code, who is in, and for the leader the start button. */
+/**
+ * The waiting room: the code, who is in, Välj spelare, and for the leader the start button. When the leader
+ * starts, the race starts on every device, whatever screen of the waiting room is shown there.
+ */
 function showRoom(app, nav, room, coursePromise) {
   let active = true;
+  let view = 'room';
   const link = `${location.origin}${location.pathname}?rum=${room.code}`;
-  app.innerHTML = `
-    <main class="start">
-      <div class="start-inner remote">
-        <div class="muted">Rumskod</div>
-        <div class="room-code">${escapeHtml(room.code)}</div>
-        <button class="btn share" data-action="share">Dela länk till rummet</button>
-        <div class="room-course"><span class="muted">Bana:</span> ${escapeHtml(room.courseName)}</div>
-        <ul class="room-players"></ul>
-        <div class="muted room-status"></div>
-        ${room.isHost ? '<button class="btn primary huge" data-action="start">Starta loppet</button>' : ''}
-        <button class="btn back-button" data-action="leave">Lämna rummet</button>
-      </div>
-    </main>`;
-  const list = app.querySelector('.room-players');
-  const status = app.querySelector('.room-status');
-  const showPlayers = () => {
-    list.innerHTML = room.players.map((p, i) => `<li data-player="${i}"><span class="dot"></span>${escapeHtml(p.name)}${
-      p.id === room.selfId ? ' <span class="muted">(du)</span>' : ''}${p.id === 'host' ? ' <span class="muted">– ledare</span>' : ''}</li>`).join('');
-    list.querySelectorAll('[data-player]').forEach((li) => {
-      li.querySelector('.dot').style.background = cssColor(room.players[Number(li.dataset.player)].color);
-    });
-    status.textContent = room.isHost
-      ? (room.players.length === 1 ? 'Ge koden till de andra så de kan gå med. Du kan också starta själv.'
-        : `${room.players.length} spelare i rummet.`)
-      : 'Väntar på att ledaren startar loppet …';
-  };
-  showPlayers();
+
   const leave = () => {
     active = false;
     room.leave();
@@ -158,7 +137,9 @@ function showRoom(app, nav, room, coursePromise) {
     }
   });
   room.on('players', () => {
-    if (active) showPlayers();
+    if (!active) return;
+    if (view === 'room') showPlayers();
+    else markChosen();
   });
   room.on('closed', (reason) => {
     if (!active) return;
@@ -167,6 +148,7 @@ function showRoom(app, nav, room, coursePromise) {
   });
   room.on('start', async (countdown) => {
     if (!active) return;
+    view = 'race';
     const startAt = performance.now() + countdown * 1000;
     let course;
     try {
@@ -191,10 +173,80 @@ function showRoom(app, nav, room, coursePromise) {
     });
     room.on('closed', () => stopGame());
   });
-  app.querySelector('[data-action=leave]').addEventListener('click', leave);
-  app.querySelector('[data-action=start]')?.addEventListener('click', () => room.start());
-  app.querySelector('[data-action=share]').addEventListener('click', async () => {
-    const button = app.querySelector('[data-action=share]');
+
+  function showRoomView() {
+    view = 'room';
+    app.innerHTML = `
+      <main class="start">
+        <div class="start-inner remote">
+          <div class="muted">Rumskod</div>
+          <div class="room-code">${escapeHtml(room.code)}</div>
+          <button class="btn share" data-action="share">Dela länk till rummet</button>
+          <div class="room-course"><span class="muted">Bana:</span> ${escapeHtml(room.courseName)}</div>
+          <ul class="room-players"></ul>
+          <div class="muted room-status"></div>
+          <button class="btn huge" data-action="choose">Välj spelare</button>
+          ${room.isHost ? '<button class="btn primary huge" data-action="start">Starta loppet</button>' : ''}
+          <button class="btn back-button" data-action="leave">Lämna rummet</button>
+        </div>
+      </main>`;
+    showPlayers();
+    app.querySelector('[data-action=leave]').addEventListener('click', leave);
+    app.querySelector('[data-action=choose]').addEventListener('click', showSkierView);
+    app.querySelector('[data-action=start]')?.addEventListener('click', () => room.start());
+    app.querySelector('[data-action=share]').addEventListener('click', () => share(app.querySelector('[data-action=share]')));
+  }
+
+  function showPlayers() {
+    const list = app.querySelector('.room-players');
+    const status = app.querySelector('.room-status');
+    if (!list) return;
+    list.innerHTML = room.players.map((p, i) => `<li data-player="${i}"><span class="dot"></span>${escapeHtml(displayName(p))}${
+      displayName(p) !== p.name ? ` <span class="muted">(${escapeHtml(p.name)})</span>` : ''}${
+      p.id === room.selfId ? ' <span class="muted">– du</span>' : ''}${p.id === 'host' ? ' <span class="muted">– ledare</span>' : ''}</li>`).join('');
+    list.querySelectorAll('[data-player]').forEach((li) => {
+      li.querySelector('.dot').style.background = cssColor(room.players[Number(li.dataset.player)].color);
+    });
+    status.textContent = room.isHost
+      ? (room.players.length === 1 ? 'Ge koden till de andra så de kan gå med. Du kan också starta själv.'
+        : `${room.players.length} spelare i rummet.`)
+      : 'Väntar på att ledaren startar loppet …';
+  }
+
+  /** Välj spelare: the skiers to choose between, and none (the standard skier, with your own name). */
+  function showSkierView() {
+    view = 'skiers';
+    const choices = [STANDARD_PROFILE, ...SKIERS];
+    app.innerHTML = `
+      <main class="start">
+        <div class="start-inner remote skiers-view">
+          <h1 class="choice-title">Välj spelare</h1>
+          <div class="skier-grid">${choices.map((profile, i) => {
+    const traits = describeSkier(profile);
+    const title = i === 0 ? escapeHtml(room.self?.name ?? 'Ingen') : escapeHtml(profile.name);
+    const about = i === 0 ? 'ingen vald – standardfart överallt'
+      : traits.length ? traits.map(escapeHtml).join('<br>') : 'standardfart överallt';
+    return `<button class="btn skier" data-skier="${i}"><b>${title}</b><small>${about}</small></button>`;
+  }).join('')}</div>
+          <button class="btn back-button" data-action="back">← Tillbaka till rummet</button>
+        </div>
+      </main>`;
+    app.querySelectorAll('[data-skier]').forEach((button) => button.addEventListener('click', () => {
+      room.chooseProfile(choices[Number(button.dataset.skier)]);
+    }));
+    app.querySelector('[data-action=back]').addEventListener('click', showRoomView);
+    markChosen();
+  }
+
+  function markChosen() {
+    const chosenId = room.self?.profile?.id ?? STANDARD_PROFILE.id;
+    const choices = [STANDARD_PROFILE, ...SKIERS];
+    app.querySelectorAll('[data-skier]').forEach((button) => {
+      button.classList.toggle('chosen', choices[Number(button.dataset.skier)].id === chosenId);
+    });
+  }
+
+  async function share(button) {
     try {
       if (navigator.share) await navigator.share({ title: 'Elias skidorienteringsspel', text: `Rum ${room.code}`, url: link });
       else {
@@ -204,5 +256,7 @@ function showRoom(app, nav, room, coursePromise) {
     } catch {
       button.textContent = link;
     }
-  });
+  }
+
+  showRoomView();
 }

@@ -4,6 +4,7 @@ import { startOnlineRace } from '../race.js';
 import { leaderboard, showLeaderboard } from '../leaderboard.js';
 import { stateToSend } from './protocol.js';
 import { ONLINE_RULES } from './rules.js';
+import { displayName } from '../skiers.js';
 
 const GO_SHOWN_SECONDS = 1.2;
 
@@ -62,11 +63,11 @@ export function startOnlineGame(app, course, room, countdown, onLeave) {
     if (stopped) return;
     const others = room.players.filter((p) => p.id !== room.selfId && states[p.id]);
     race.showOthers(others.map((p) => ({ position: states[p.id].position, heading: states[p.id].heading,
-      color: p.color, label: p.name })));
+      color: p.color, label: displayName(p) })));
     // The leaderboard counts this device's own state as it is now, not as it was last sent.
     const players = room.players.filter((p) => p.id === room.selfId || states[p.id]);
     const stateOf = (p) => (p.id === room.selfId ? race.status() : states[p.id]);
-    const html = leaderboard(players, players.map((p) => stateOf(p).punchTimes),
+    const html = leaderboard(players.map((p) => ({ name: displayName(p) })), players.map((p) => stateOf(p).punchTimes),
       players.map((p) => stateOf(p).raceSeconds), controlCount);
     if (html !== shownBoard) {
       shownBoard = html;

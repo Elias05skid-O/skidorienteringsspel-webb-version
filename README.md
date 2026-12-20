@@ -27,7 +27,7 @@ python3 -m http.server 8000
 *Spela som spel* → *Spela mot andra* → *Spela flera med kontroller*: välj bana, anslut 1–4 Xbox-kontroller (tryck A för att gå med) och skärmen delas, en del per spelare. Fri åkning, samma fart för alla, gemensam start efter nedräkning. Topplistan överst visar vem som var först till den senaste kontrollen och hur långt efter de andra är.
 
 Kontrollen: vänster spak = åkriktning, höger spak = vrider kartan (zoomen sköts automatiskt), RT = gas, LT = broms, A = boost (laddas upp på 20 s), ☰ = meny (Fortsätt, Starta om, Välj ny bana, Avsluta). Kontrollerna läses med webbläsarens Gamepad-API; webbläsaren visar en kontroll först när en knapp på den har tryckts medan sidan är öppen. 
-*Spela mot andra* → *Spela flera på håll*: var och en spelar på sin egen telefon eller dator. Skriv ditt namn och välj *Skapa rum* (du väljer bana och startar loppet) eller skriv in rumskoden och välj *Gå med*. Länken *Dela länk till rummet* öppnar spelet med koden ifylld (`?rum=K7MX`). Fri åkning med samma fart för alla, styrs som när man spelar själv. Topplistan överst, de andra syns som genomskinliga pilar med namn, och ☰ i hörnet har *Lämna rummet*.
+*Spela mot andra* → *Spela flera på håll*: var och en spelar på sin egen telefon eller dator. Skriv ditt namn och välj *Skapa rum* (du väljer bana och startar loppet) eller skriv in rumskoden och välj *Gå med*. Länken *Dela länk till rummet* öppnar spelet med koden ifylld (`?rum=K7MX`). Fri åkning med samma fart för alla, styrs som när man spelar själv. I väntrummet har alla knappen *Välj spelare*; startar ledaren medan någon väljer så startar loppet ändå. Topplistan överst, de andra syns som genomskinliga pilar med namn, och ☰ i hörnet har *Lämna rummet*.
 
 Telefonerna pratar direkt med varandra (WebRTC) via [PeerJS](https://peerjs.com) (`js/vendor`, se README där); PeerJS gratisserver används bara för att de ska hitta varandra. Med `?net=local` i adressen pratar flikar i samma webbläsare med varandra i stället, för att testa utan internet.
 
@@ -36,8 +36,10 @@ Koden för *på håll*:
 - `js/online/protocol.js` – meddelandena och kontrollen av allt som kommer från andra enheter.
 - `js/online/room.js` – rummet: ledarens enhet (`HostRoom`) tar emot alla och skickar vidare; de andra (`GuestRoom`) ser likadana ut för skärmarna.
 - `js/online/onlineFlow.js` – skärmarna (skapa, gå med, väntrum), `js/online/onlineGame.js` – loppet, `js/online/rules.js` – reglerna (antal spelare, nedräkning …).
-- `js/profile.js` – vad en åkare är bra på (faktorer mot standardåkaren: spårtyp, uppför, nedför). Alla kör standard än så länge; profilen skickas redan med när man går med.
+- `js/profile.js` – vad en åkare är bra på (faktorer mot standardåkaren: spårtyp, uppför, nedför).
+- `js/skiers.js` – åkarna i *Välj spelare* (Elias, Albin, Ulf, Sofia). En ny åkare är en rad här, t.ex. `makeProfile({ id: 'ulf', name: 'Ulf', uphill: 1.1, downhill: 0.95 })` = 10 % snabbare uppför och 5 % långsammare nedför. Utan vald åkare: standardfart och ens eget namn.
 - `js/effects.js` – tillfälliga fartändringar (boost, senare prylar vid kontroller). Loppet har `addSpeedEffect()` och `onPunch`.
+- Prylar som påverkar andra: `room.sendEvent(till, händelse)` skickar något till en spelare (eller `'all'`), som får det med `room.on('event', …)`.
 
 ## SkiErg
 

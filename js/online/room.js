@@ -3,11 +3,14 @@
 // the screens:
 //
 //   room.code, room.selfId, room.isHost, room.courseId, room.courseName, room.players, room.self
-//   room.on('players' | 'start' | 'states' | 'closed', callback)
+//   room.on('players' | 'start' | 'states' | 'closed' | 'event', callback)
 //   room.start()          only the leader: starts the race for everyone
 //   room.sendState(state) where this device's skier is
+//   room.chooseProfile(p) the skier this player plays (Välj spelare); STANDARD_PROFILE for none
+//   room.sendEvent(to, e) something for another player (to: an id or 'all'), such as a gadget;
+//                         it arrives there as room.on('event', (fromId, event) => …)
 //   room.leave()
-import { Msg, PROTOCOL_VERSION, readMessage, cleanName, cleanPlayers, cleanState } from './protocol.js';
+import { Msg, PROTOCOL_VERSION, readMessage, cleanName, cleanPlayers, cleanState, cleanEvent } from './protocol.js';
 import { ONLINE_RULES } from './rules.js';
 import { PLAYER_COLORS } from '../playerColors.js';
 import { STANDARD_PROFILE, profileToData, profileFromData } from '../profile.js';
@@ -96,6 +99,11 @@ export class HostRoom extends Room {
       else if (id && message.type === Msg.STATE) {
         const state = cleanState(message.state);
         if (state) this.states[id] = state;
+      } else if (id && message.type === Msg.PROFILE) {
+        this.setProfile(id, profileFromData(message.profile));
+      } else if (id && message.type === Msg.EVENT) {
+        const event = cleanEvent(message.event);
+        if (event) this.deliver(id, String(message.to), event);
       }
     });
     conn.onClose(() => {
@@ -142,6 +150,31 @@ export class HostRoom extends Room {
 
   broadcast(message) {
     for (const conn of this.connections.values()) conn.send(message);
+  }
+
+  setProfile(id, profile) {
+    const player = this.players.find((p) => p.id === id);
+    if (!player) return;
+    player.profile = profile;
+    this.playersChanged();
+  }
+
+  chooseProfile(profile) {
+    this.setProfile(this.selfId, profile);
+  }
+
+  /** Passes an event on: to one player, or to everyone but the sender. */
+  deliver(from, to, event) {
+    const message = { type: Msg.EVENT, from, event };
+    for (const [id, conn] of this.connections) {
+      if (id !== from && (to === 'all' || to === id)) conn.send(message);
+    }
+    if (from !== this.selfId && (to === 'all' || to === this.selfId)) this.emit('event', from, event);
+  }
+
+  sendEvent(to, event) {
+    const clean = cleanEvent(event);
+    if (clean) this.deliver(this.selfId, to, clean);
   }
 
   start() {
@@ -231,6 +264,11 @@ export class GuestRoom extends Room {
       case Msg.CLOSED:
         this.close(String(message.reason ?? 'Rummet stängdes.'));
         break;
+      case Msg.EVENT: {
+        const event = cleanEvent(message.event);
+        if (event) this.emit('event', String(message.from), event);
+        break;
+      }
       default:
     }
   }
@@ -244,6 +282,15 @@ export class GuestRoom extends Room {
 
   sendState(state) {
     this.conn.send({ type: Msg.STATE, state });
+  }
+
+  chooseProfile(profile) {
+    this.conn.send({ type: Msg.PROFILE, profile: profileToData(profile) });
+  }
+
+  sendEvent(to, event) {
+    const clean = cleanEvent(event);
+    if (clean) this.conn.send({ type: Msg.EVENT, to, event: clean });
   }
 
   leave() {
