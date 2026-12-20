@@ -1261,17 +1261,17 @@ class Race {
   }
 
   /**
-   * The spare equipment places (option spares) with the IOF ski-O symbols, in course purple: a dot on the trail
+   * The spare equipment places (option spares) with the IOF ski-O symbols, in their map purple: a dot on the trail
    * where it is, and a fork beside it (see SPARE_SYMBOL in online/spares.js). Sized as on a printed map, where
    * the control circle is 6 mm across.
    */
   drawSpares(g) {
     const mm = this.layout.controlRadius / 3;
-    const { dotMm, forkLineMm, forkPath, forkFrom } = SPARE_SYMBOL;
+    const { color, dotMm, forkLineMm, forkPath, forkFrom } = SPARE_SYMBOL;
     const fork = new Path2D(forkPath);
     g.save();
-    g.fillStyle = COURSE;
-    g.strokeStyle = COURSE;
+    g.fillStyle = color;
+    g.strokeStyle = color;
     g.lineCap = 'round';
     for (const p of this.options.spares) {
       g.beginPath();

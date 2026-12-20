@@ -22,6 +22,8 @@ export const SPARE_RULES = {
  * from the dot's middle.
  */
 export const SPARE_SYMBOL = {
+  /** The purple the symbol has on printed ski-O maps, darker and redder than the game's course lines. */
+  color: 'rgb(165, 25, 125)',
   dotMm: 2,
   forkLineMm: 0.5,
   forkPath: 'M0 0L5.6-8.76M3.62-10C0.6-5.2 4.6-1.6 7.48-7.52',
@@ -30,10 +32,10 @@ export const SPARE_SYMBOL = {
 
 /** The two symbols together as a small SVG, for lists: the dot, and the fork beside it. */
 export function spareSymbolSvg(size = 44) {
-  const { dotMm, forkLineMm, forkPath, forkFrom } = SPARE_SYMBOL;
+  const { color, dotMm, forkLineMm, forkPath, forkFrom } = SPARE_SYMBOL;
   return `<svg viewBox="-1.5 -8.5 11 11" width="${size}" height="${size}" aria-hidden="true">
-    <circle cx="0" cy="0" r="${dotMm / 2}" fill="rgb(177, 97, 254)"/>
-    <path d="${forkPath}" transform="translate(${forkFrom.x} ${forkFrom.y})" fill="none" stroke="rgb(177, 97, 254)"
+    <circle cx="0" cy="0" r="${dotMm / 2}" fill="${color}"/>
+    <path d="${forkPath}" transform="translate(${forkFrom.x} ${forkFrom.y})" fill="none" stroke="${color}"
       stroke-width="${forkLineMm}" stroke-linecap="round"/></svg>`;
 }
 
