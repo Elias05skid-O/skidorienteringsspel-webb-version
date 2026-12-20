@@ -1,15 +1,22 @@
 // Knuffa: close to another player, as when skiing side by side, a player can tap the push button again and
 // again. Each tap has a small chance to push the nearest one over. The one pushed falls and lies still for a
-// few seconds, and may break a pole or a ski, which makes them slower for the rest of the race.
+// few seconds, and may break a pole or a ski, which makes them slower until they get new ones.
 //
-// The one who pushes only sends { type: 'push' }; the one pushed rolls the dice for the fall, so it is decided
-// in one place, and tells the pusher how it went with { type: 'fell', seconds, pole, ski }.
+// Sno: with something broken the same button steals instead: each tap has a small chance to take the nearest
+// one's pole or ski, so the broken one, and the slowness, go over to them. New equipment is also had by passing
+// a spare equipment place (spares.js).
+//
+// The one who taps only sends { type: 'push' } or { type: 'steal', pole, ski } (what is wanted); the other one
+// decides what happens, in one place, and answers with { type: 'fell', seconds, pole, ski } or
+// { type: 'stolen', pole, ski } (what was taken).
 
 export const PUSH_RULES = {
   /** How close the nearest other player must be, in meters. */
   meters: 10,
   /** The chance that one tap pushes them over. */
   chance: 0.15,
+  /** The chance that one tap steals a pole or ski, for one who has a broken one. */
+  stealChance: 0.1,
   /** Taps closer together than this, in milliseconds, count as one. */
   tapGapMs: 250,
   /** The one pushed lies still for this many whole seconds, from the least to the most. */
@@ -25,6 +32,27 @@ export function brokenFactor(broken) {
   if (broken.ski) return 0.8;
   if (broken.pole) return 0.93;
   return 1;
+}
+
+/** True with a broken pole or ski. */
+export function isBroken(broken) {
+  return Boolean(broken.pole || broken.ski);
+}
+
+/**
+ * What a steal takes: what the thief has broken and the other one still has whole.
+ * @returns { pole, ski }, both false when there is nothing to take
+ */
+export function whatToSteal(wanted, broken) {
+  return { pole: Boolean(wanted.pole && !broken.pole), ski: Boolean(wanted.ski && !broken.ski) };
+}
+
+/** The pole or ski, for messages: such as "staven", or '' for nothing. */
+export function gearText(pole, ski) {
+  if (pole && ski) return 'staven och skidan';
+  if (ski) return 'skidan';
+  if (pole) return 'staven';
+  return '';
 }
 
 /** What broke, for messages: such as "staven gick av", or '' for nothing. */

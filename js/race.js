@@ -149,6 +149,7 @@ const OTHERS_ALPHA = 0.45;
  *   resultHint  the last line of the result box, for a managed race
  *   resultActions [{ label, action }] buttons in the result box, for a managed race
  *   highlightControls a Set of control indexes that blink, such as those that give gadgets
+ *   spares            places with spare equipment, drawn on the map: [{ x, y }]
  *   trailOverride (at, trail) → the trail type to ski at, such as a trail made during the race
  */
 class Race {
@@ -1036,6 +1037,7 @@ class Race {
     }
     if (this.marks) this.drawMarks(g);
     this.drawCourse(g);
+    if (this.options.spares?.length) this.drawSpares(g);
     g.restore();
     if (this.layout.joinedLegs.size > 0) this.drawNumbers(g);
     this.drawOthers(g);
@@ -1236,6 +1238,31 @@ class Race {
       g.strokeStyle = rgba(NEXT, 200 / 255);
       circle(g, p, base * this.course.punchShare);
     }
+  }
+
+  /**
+   * The spare equipment places (option spares), in course purple like the other course symbols: a square with
+   * a pair of crossed skis, as near as we know to the IOF ski-O symbol for an equipment deposit.
+   */
+  drawSpares(g) {
+    const size = this.layout.controlRadius * 1.1;
+    g.save();
+    g.strokeStyle = COURSE;
+    g.fillStyle = 'rgba(255, 255, 255, 0.7)';
+    g.lineCap = 'round';
+    for (const p of this.options.spares) {
+      g.lineWidth = 3;
+      g.fillRect(p.x - size, p.y - size, size * 2, size * 2);
+      g.strokeRect(p.x - size, p.y - size, size * 2, size * 2);
+      g.lineWidth = 2.5;
+      g.beginPath();
+      g.moveTo(p.x - size * 0.65, p.y + size * 0.65);
+      g.lineTo(p.x + size * 0.65, p.y - size * 0.65);
+      g.moveTo(p.x + size * 0.65, p.y + size * 0.65);
+      g.lineTo(p.x - size * 0.65, p.y - size * 0.65);
+      g.stroke();
+    }
+    g.restore();
   }
 
   /** New control numbers when controls outside the map were left out, upright on the screen. */

@@ -1,7 +1,8 @@
 // The race on this device against the others in the room: the map fills the screen, the leaderboard sits at
 // the top, and the ☰ menu in the corner holds what the game offers. After the finish the player can watch the
 // others. With gadgets there is a boost button, a field for the gadget picked up at the controls, and a push
-// button for pushing over someone skiing close by (see push.js).
+// button for pushing over someone skiing close by, or stealing their pole or ski (see push.js), and spare
+// equipment places on the map (see spares.js).
 import { startOnlineRace } from '../race.js';
 import { leaderboard, showLeaderboard } from '../leaderboard.js';
 import { stateToSend } from './protocol.js';
@@ -9,7 +10,8 @@ import { ONLINE_RULES } from './rules.js';
 import { pickGadget, gadgetById, leaderOf, standings } from './gadgets.js';
 import { Marks, MARK_KINDS } from './marks.js';
 import { gadgetListHtml } from './gadgetList.js';
-import { PUSH_RULES, brokenFactor, brokenText, nearestWithin, rollFall } from './push.js';
+import { PUSH_RULES, brokenFactor, brokenText, gearText, isBroken, nearestWithin, rollFall, whatToSteal } from './push.js';
+import { spareAt } from './spares.js';
 import { TrailType } from '../course.js';
 import { displayName } from '../skiers.js';
 import { escapeHtml } from '../format.js';
@@ -26,7 +28,7 @@ const MARK_SEND_MS = 300;
  * @param course the loaded course
  * @param room see room.js, with the race started or about to be
  * @param countdown seconds until the start
- * @param info what the leader said at the start: { gadgetControls }
+ * @param info what the leader said at the start: { gadgetControls, spares }
  * @param actions { leave() when the player leaves the room, newGame() for the leader's Nytt spel }
  * @returns a function that stops the race
  */
@@ -43,6 +45,7 @@ class OnlineGame {
     this.controlCount = course.layout.controls.length;
     this.gadgets = room.settings.gadgets;
     this.gadgetControls = new Set(this.gadgets ? info.gadgetControls : []);
+    this.spares = this.gadgets ? info.spares ?? [] : [];
     this.marks = new Marks(course.metersPerPixel);
     /** The lines this player is leaving now: { id, kind, until, points (not sent yet), last }. */
     this.marking = [];
@@ -106,6 +109,7 @@ class OnlineGame {
       resultActions: [{ label: 'Titta på de andra', action: () => this.startWatching() }],
       onPunch: (index) => this.punched(index),
       highlightControls: this.gadgetControls,
+      spares: this.spares,
       trailOverride: (at, trail) => this.trailAt(at, trail),
     });
     this.race.waitAtStart();
@@ -301,7 +305,8 @@ class OnlineGame {
         this.boostCharge = Math.min(1, this.boostCharge + seconds / ONLINE_RULES.boostChargeSeconds);
       }
       this.showBoost(t);
-      this.pushButton.classList.toggle('near', Boolean(this.pushTarget()));
+      this.showPushButton();
+      this.checkSpares();
       this.updateMarking(t);
       this.checkPoop();
       this.showActive(t);
@@ -335,7 +340,23 @@ class OnlineGame {
     return nearestWithin(status.position, others, PUSH_RULES.meters / this.course.metersPerPixel);
   }
 
-  /** One tap on the push button: a small chance to push the nearest one over. */
+  /** KNUFFA, or SNO with something broken; grey with no one close enough. */
+  showPushButton() {
+    const steal = isBroken(this.broken);
+    if (steal !== this.shownSteal) {
+      this.shownSteal = steal;
+      this.pushButton.classList.toggle('steal', steal);
+      this.pushButton.querySelector('span').textContent = steal ? '✋' : '🤜';
+      this.pushButton.querySelector('b').textContent = steal ? 'SNO' : 'KNUFFA';
+      this.pushButton.setAttribute('aria-label', steal ? 'Sno' : 'Knuffa');
+    }
+    this.pushButton.classList.toggle('near', Boolean(this.pushTarget()));
+  }
+
+  /**
+   * One tap on the push button: a small chance to push the nearest one over, or, with something broken, to
+   * steal what is broken from them.
+   */
   tapPush() {
     const target = this.pushTarget();
     const t = performance.now();
@@ -344,7 +365,51 @@ class OnlineGame {
     this.pushButton.classList.remove('tapped');
     void this.pushButton.offsetWidth;
     this.pushButton.classList.add('tapped');
-    if (Math.random() < PUSH_RULES.chance) this.room.sendEvent(target.id, { type: 'push' });
+    if (isBroken(this.broken)) {
+      if (Math.random() < PUSH_RULES.stealChance) this.room.sendEvent(target.id, { type: 'steal', ...this.broken });
+    } else if (Math.random() < PUSH_RULES.chance) {
+      this.room.sendEvent(target.id, { type: 'push' });
+    }
+  }
+
+  /** Sets what is broken, and the slowness that goes with it. */
+  setBroken(broken) {
+    this.broken = { pole: Boolean(broken.pole), ski: Boolean(broken.ski) };
+    const factor = brokenFactor(this.broken);
+    this.race.setSpeedEffect('broken', factor, factor < 1 ? Infinity : 0);
+    if (this.pushButton) this.showPushButton();
+  }
+
+  /** Someone steals: they get what they want of what this player still has whole, which breaks here. */
+  robbed(from, wanted) {
+    if (this.race.status().finished) return;
+    const taken = whatToSteal(wanted, this.broken);
+    if (taken.pole || taken.ski) {
+      this.setBroken({ pole: this.broken.pole || taken.pole, ski: this.broken.ski || taken.ski });
+      this.notify(`${this.nameOf(from)} snodde ${gearText(taken.pole, taken.ski)}! Du åker nu ${
+        Math.round((1 - brokenFactor(this.broken)) * 100)} % långsammare`, 3.5);
+    }
+    this.room.sendEvent(from, { type: 'stolen', ...taken });
+  }
+
+  /** The answer to a steal: what was taken is whole again here. */
+  stole(from, taken) {
+    if (!taken.pole && !taken.ski) {
+      this.notify(`${this.nameOf(from)} hade inget att sno`);
+      return;
+    }
+    this.setBroken({ pole: this.broken.pole && !taken.pole, ski: this.broken.ski && !taken.ski });
+    this.notify(`Du snodde ${gearText(taken.pole, taken.ski)} från ${this.nameOf(from)}!${
+      isBroken(this.broken) ? '' : ' Nu går det som vanligt igen.'}`, 3);
+  }
+
+  /** Passing a spare equipment place with something broken: all whole again. */
+  checkSpares() {
+    if (!isBroken(this.broken) || this.race.status().finished) return;
+    if (!spareAt(this.spares, this.race.status().position, this.course.metersPerPixel)) return;
+    const what = gearText(this.broken.pole, this.broken.ski);
+    this.setBroken({ pole: false, ski: false });
+    this.notify(`Ny ${what === 'skidan' ? 'skida' : what === 'staven' ? 'stav' : 'stav och skida'} från reservutrustningen! Nu går det som vanligt igen.`, 3);
   }
 
   /** Pushed over by someone: lies still for a while, and may break a pole or a ski. */
@@ -355,9 +420,8 @@ class OnlineGame {
     this.timers.push({ symbol: '💥', until: performance.now() + fall.seconds * 1000 });
     const pole = fall.pole && !this.broken.pole;
     const ski = fall.ski && !this.broken.ski;
-    this.broken = { pole: this.broken.pole || pole, ski: this.broken.ski || ski };
+    this.setBroken({ pole: this.broken.pole || pole, ski: this.broken.ski || ski });
     const factor = brokenFactor(this.broken);
-    if (factor < 1) this.race.setSpeedEffect('broken', factor, Infinity);
     const broke = brokenText(pole, ski);
     this.notify(`${this.nameOf(from)} knuffade omkull dig! Du ligger i ${fall.seconds} s${broke
       ? ` – ${broke}, du åker nu ${Math.round((1 - factor) * 100)} % långsammare` : ''}`, Math.max(fall.seconds, 3));
@@ -511,6 +575,14 @@ class OnlineGame {
     }
     if (event.type === 'push') {
       this.pushedOver(from);
+      return;
+    }
+    if (event.type === 'steal') {
+      this.robbed(from, { pole: event.pole === true, ski: event.ski === true });
+      return;
+    }
+    if (event.type === 'stolen') {
+      this.stole(from, { pole: event.pole === true, ski: event.ski === true });
       return;
     }
     if (event.type === 'fell') {

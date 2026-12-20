@@ -6,6 +6,7 @@ import { chooseTransport } from '../net/transport.js';
 import { STANDARD_PROFILE } from '../profile.js';
 import { SKIERS, describeSkier, displayName } from '../skiers.js';
 import { chooseGadgetControls } from './gadgets.js';
+import { chooseSpares } from './spares.js';
 import { gadgetListHtml } from './gadgetList.js';
 import { escapeHtml } from '../format.js';
 import { cssColor } from '../playerColors.js';
@@ -269,7 +270,7 @@ function showRoom(app, nav, room, firstCourse) {
       : choosingCourse ? 'Väntar på att ledaren väljer bana …' : 'Väntar på att ledaren startar loppet …';
   }
 
-  /** The leader starts: the controls that give gadgets are chosen here, the same for everyone. */
+  /** The leader starts: the controls that give gadgets, and the spare equipment, are chosen here, the same for everyone. */
   async function startRace() {
     let course;
     try {
@@ -277,7 +278,11 @@ function showRoom(app, nav, room, firstCourse) {
     } catch (e) {
       return;
     }
-    room.start({ gadgetControls: room.settings.gadgets ? chooseGadgetControls(course.layout.controls.length) : [] });
+    const gadgets = room.settings.gadgets;
+    room.start({
+      gadgetControls: gadgets ? chooseGadgetControls(course.layout.controls.length) : [],
+      spares: gadgets ? chooseSpares(course) : [],
+    });
   }
 
   /** The list of gadgets and what they do. */

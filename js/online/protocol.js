@@ -6,8 +6,9 @@
 //   host → guest   REFUSED { reason }                           and the connection is closed
 //   host → all     PLAYERS { players }                          someone joined or left
 //   guest → host   PROFILE { profile }                          the guest chose a skier (Välj spelare)
-//   host → all     START   { countdown, gadgetControls }        the race starts in countdown seconds;
-//                                                                 gadgetControls: the controls that give gadgets
+//   host → all     START   { countdown, gadgetControls, spares } the race starts in countdown seconds;
+//                                                                 gadgetControls: the controls that give gadgets;
+//                                                                 spares: where the spare equipment is ([{ x, y }])
 //   host → all     NEW_GAME {}                                  back to the waiting room; the leader chooses a course
 //   host → all     COURSE  { courseId, courseName, settings }   the course and settings for the next race
 //   guest → host   STATE   { state }                            where the guest's skier is
@@ -22,7 +23,7 @@
 import { profileFromData } from '../profile.js';
 
 /** Raised when the messages change so that older versions of the page cannot play with newer ones. */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 export const Msg = Object.freeze({
   HELLO: 'hello', WELCOME: 'welcome', REFUSED: 'refused', PLAYERS: 'players', START: 'start',
@@ -33,10 +34,15 @@ export const Msg = Object.freeze({
 /** How the leader set up the race: { gadgets: true or false }. */
 export const DEFAULT_SETTINGS = Object.freeze({ gadgets: false });
 
-/** What else the leader says at the start: { gadgetControls: [control indexes] }. */
+/** What else the leader says at the start: { gadgetControls: [control indexes], spares: [{ x, y }] }. */
 export function cleanStartInfo(data) {
   const list = isObject(data) && Array.isArray(data.gadgetControls) ? data.gadgetControls : [];
-  return { gadgetControls: list.slice(0, 100).filter((i) => Number.isInteger(i) && i >= 0 && i < 1000) };
+  const spares = isObject(data) && Array.isArray(data.spares) ? data.spares : [];
+  return {
+    gadgetControls: list.slice(0, 100).filter((i) => Number.isInteger(i) && i >= 0 && i < 1000),
+    spares: spares.slice(0, 10).filter((p) => isObject(p) && Number.isFinite(p.x) && Number.isFinite(p.y))
+      .map((p) => ({ x: p.x, y: p.y })),
+  };
 }
 
 export function cleanSettings(data) {

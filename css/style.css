@@ -529,3 +529,9 @@ h1, h2, h3 { margin: 0; }
 .push-button.near { opacity: 1; filter: none; border-color: rgb(200, 50, 50); }
 .push-button.tapped { animation: push-tap 0.2s ease-out; }
 @keyframes push-tap { 0% { transform: scale(0.85); } 100% { transform: scale(1); } }
+.push-button.steal b { color: rgb(30, 110, 60); }
+.push-button.steal.near { border-color: rgb(30, 140, 70); }
+/* The spare equipment symbol in the list, as on the map: a purple square with crossed skis */
+.gadget-symbol.spare-symbol { width: 40px; height: 40px; margin: 4px; border: 3px solid rgb(177, 97, 254); background:
+  linear-gradient(45deg, transparent 46%, rgb(177, 97, 254) 46% 54%, transparent 54%),
+  linear-gradient(-45deg, transparent 46%, rgb(177, 97, 254) 46% 54%, transparent 54%); }

@@ -18,5 +18,12 @@ export function gadgetListHtml() {
           varje tryck har en liten chans att knuffa omkull den närmaste. Den som ramlar ligger still i
           ${PUSH_RULES.fallSeconds[0]}–${PUSH_RULES.fallSeconds[1]} sekunder och kan bryta staven (1 på 4, 7 % långsammare)
           eller skidan (1 på 10, 20 % långsammare); med båda av går det hälften så fort.</div></div></li>
+      <li><span class="gadget-symbol">✋</span>
+        <div><b>Sno</b><div>Har du en trasig stav eller skida blir KNUFFA till SNO. Tryck när någon åker nära: varje
+          tryck har en liten chans att sno den andras stav eller skida, så att du får tillbaka farten och den andra
+          blir långsam i stället.</div></div></li>
+      <li><span class="gadget-symbol spare-symbol"></span>
+        <div><b>Reservutrustning</b><div>Tre lila rutor med korsade skidor på kartan. Åker du förbi en med trasig
+          stav eller skida får du nya, och farten blir som vanligt igen.</div></div></li>
     </ul>`;
 }
