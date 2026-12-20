@@ -10,6 +10,7 @@
 // On a touch screen one Fart button, 10–100 %, sets both the effort and the tempo of the computer: 10 % is
 // effort 10 % at tempo 2×, 100 % is effort 100 % at tempo 16×, and it starts at 50 %. There is no message box
 // in the middle of the screen: it was in the way.
+import { SPARE_SYMBOL } from './online/spares.js';
 import { Skier } from './skier.js';
 import { RaceProgress } from './raceProgress.js';
 import { TrailFollower, Turn, Stop, angleBetween } from './trailFollower.js';
@@ -1255,26 +1256,28 @@ class Race {
   }
 
   /**
-   * The spare equipment places (option spares), in course purple like the other course symbols: a square with
-   * a pair of crossed skis, as near as we know to the IOF ski-O symbol for an equipment deposit.
+   * The spare equipment places (option spares) with the IOF ski-O symbols, in course purple: a dot on the trail
+   * where it is, and a fork beside it (see SPARE_SYMBOL in online/spares.js). Sized as on a printed map, where
+   * the control circle is 6 mm across.
    */
   drawSpares(g) {
-    const size = this.layout.controlRadius * 1.1;
+    const mm = this.layout.controlRadius / 3;
+    const { dotMm, forkLineMm, forkPath, forkFrom } = SPARE_SYMBOL;
+    const fork = new Path2D(forkPath);
     g.save();
+    g.fillStyle = COURSE;
     g.strokeStyle = COURSE;
-    g.fillStyle = 'rgba(255, 255, 255, 0.7)';
     g.lineCap = 'round';
     for (const p of this.options.spares) {
-      g.lineWidth = 3;
-      g.fillRect(p.x - size, p.y - size, size * 2, size * 2);
-      g.strokeRect(p.x - size, p.y - size, size * 2, size * 2);
-      g.lineWidth = 2.5;
       g.beginPath();
-      g.moveTo(p.x - size * 0.65, p.y + size * 0.65);
-      g.lineTo(p.x + size * 0.65, p.y - size * 0.65);
-      g.moveTo(p.x + size * 0.65, p.y + size * 0.65);
-      g.lineTo(p.x - size * 0.65, p.y - size * 0.65);
-      g.stroke();
+      g.arc(p.x, p.y, (dotMm / 2) * mm, 0, Math.PI * 2);
+      g.fill();
+      g.save();
+      g.translate(p.x + forkFrom.x * mm, p.y + forkFrom.y * mm);
+      g.scale(mm, mm);
+      g.lineWidth = forkLineMm;
+      g.stroke(fork);
+      g.restore();
     }
     g.restore();
   }

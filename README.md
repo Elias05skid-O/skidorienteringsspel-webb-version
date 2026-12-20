@@ -44,7 +44,7 @@ I banvalet väljer ledaren *Utan prylar* eller *Med prylar*. Med prylar finns en
 
 ✋ *SNO*: med trasig stav eller skida blir KNUFFA till SNO. Varje tryck nära någon har 10 % chans att sno det man saknar och den andra har helt; då blir den andra långsam i stället.
 
-*Reservutrustning*: ledaren slumpar vid start tre platser på spår nära banan (`js/online/spares.js`), ritade som lila rutor med korsade skidor. Den som passerar en (inom 8 m) med något trasigt får nytt, och farten blir som vanligt.
+*Reservutrustning*: ledaren slumpar vid start tre platser på spår nära banan (`js/online/spares.js`), ritade med IOF:s symboler för skidorientering (ISSkiOM 720.1 lila prick på spåret och 720.2 gaffel bredvid). Den som passerar en (inom 8 m) med något trasigt får nytt, och farten blir som vanligt.
 
 Prylarna finns i `js/online/gadgets.js` (en post per pryl: `use`, `hit` för sådana som träffar andra, och `weight(placering)` för hur troligt det är att få den – just nu lika för alla utom snöbollen). Streck på kartan: `js/online/marks.js`.
 

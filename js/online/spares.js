@@ -15,6 +15,28 @@ export const SPARE_RULES = {
   apartMeters: 250,
 };
 
+/**
+ * The IOF ski-O symbols (ISSkiOM 2019), in millimetres on the printed map: 720.1 Equipment deposit – precise
+ * location, a dot 2 mm across on the trail; and 720.2 – approximate location, a fork 10 mm high drawn with a
+ * 0.5 mm line beside it. The fork as an SVG path, from the foot of its handle (y down), and where that foot sits
+ * from the dot's middle.
+ */
+export const SPARE_SYMBOL = {
+  dotMm: 2,
+  forkLineMm: 0.5,
+  forkPath: 'M0 0L5.6-8.76M3.62-10C0.6-5.2 4.6-1.6 7.48-7.52',
+  forkFrom: { x: 1.6, y: 2.2 },
+};
+
+/** The two symbols together as a small SVG, for lists: the dot, and the fork beside it. */
+export function spareSymbolSvg(size = 44) {
+  const { dotMm, forkLineMm, forkPath, forkFrom } = SPARE_SYMBOL;
+  return `<svg viewBox="-1.5 -8.5 11 11" width="${size}" height="${size}" aria-hidden="true">
+    <circle cx="0" cy="0" r="${dotMm / 2}" fill="rgb(177, 97, 254)"/>
+    <path d="${forkPath}" transform="translate(${forkFrom.x} ${forkFrom.y})" fill="none" stroke="rgb(177, 97, 254)"
+      stroke-width="${forkLineMm}" stroke-linecap="round"/></svg>`;
+}
+
 /** How often along the trails a place is tried, in meters. */
 const STEP_METERS = 15;
 

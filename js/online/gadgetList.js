@@ -2,6 +2,7 @@
 import { GADGETS } from './gadgets.js';
 import { escapeHtml } from '../format.js';
 import { PUSH_RULES } from './push.js';
+import { spareSymbolSvg } from './spares.js';
 
 export function gadgetListHtml() {
   return `
@@ -22,8 +23,9 @@ export function gadgetListHtml() {
         <div><b>Sno</b><div>Har du en trasig stav eller skida blir KNUFFA till SNO. Tryck när någon åker nära: varje
           tryck har en liten chans att sno den andras stav eller skida, så att du får tillbaka farten och den andra
           blir långsam i stället.</div></div></li>
-      <li><span class="gadget-symbol spare-symbol"></span>
-        <div><b>Reservutrustning</b><div>Tre lila rutor med korsade skidor på kartan. Åker du förbi en med trasig
-          stav eller skida får du nya, och farten blir som vanligt igen.</div></div></li>
+      <li><span class="gadget-symbol">${spareSymbolSvg()}</span>
+        <div><b>Reservutrustning</b><div>Tre lila prickar med en gaffel bredvid på kartan (IOF:s symbol). Pricken
+          visar var på spåret den finns. Åker du förbi med trasig stav eller skida får du nya, och farten blir som
+          vanligt igen.</div></div></li>
     </ul>`;
 }
