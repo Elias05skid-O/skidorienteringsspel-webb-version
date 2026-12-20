@@ -18,6 +18,7 @@ import { KeyboardErg, ErgAverage, NO_READING, ErgState, bluetooth } from './erg.
 import { formatTime, paceText, escapeHtml } from './format.js';
 import { STANDARD_PROFILE, profileFactor } from './profile.js';
 import { SpeedEffects } from './effects.js';
+import { TrailAssist } from './trailAssist.js';
 
 export const SkiingMode = {
   FREE: { key: 'FREE', short: 'Fri åkning', description: 'gena där du vill', speedFactor: 1.0 },
@@ -147,6 +148,9 @@ class Race {
     this.color = options.color ?? TAIL;
     this.profile = options.profile ?? STANDARD_PROFILE;
     this.effects = new SpeedEffects();
+    // Skiing freely, steering roughly along a trail follows it.
+    this.trailAssist = mode === SkiingMode.FREE && course.graph?.edges.length
+      ? new TrailAssist(course.graph, course.metersPerPixel) : null;
     this.others = [];
     this.paused = false;
     this.waitingForStart = false;
@@ -649,6 +653,7 @@ class Race {
       dirX = stick.x * Math.cos(turn) - stick.y * Math.sin(turn);
       dirY = stick.x * Math.sin(turn) + stick.y * Math.cos(turn);
     }
+    [dirX, dirY] = this.alongTrail(at, dirX, dirY);
     const grade = this.gradeAt(at, dirX, dirY);
     const racing = this.started && !this.waitingForStart && !this.finished;
     if (pad.takeBoostPress() && racing && this.boostCharge >= 1) {
@@ -715,6 +720,14 @@ class Race {
     if (this.detailBox) this.detailBox.textContent = text;
   }
 
+  /** The direction steered, bent along the trail when steering roughly along one (see trailAssist.js). */
+  alongTrail(at, dirX, dirY) {
+    const length = Math.hypot(dirX, dirY);
+    if (!this.trailAssist || length === 0) return [dirX, dirY];
+    const d = this.trailAssist.direction(at, dirX / length, dirY / length);
+    return [d.x, d.y];
+  }
+
   skiFreely(at, trail, seconds) {
     if (this.waitingForStart) return this.gradeAt(at, 0, 0);
     // The keys follow the screen, and the map may be turned: turn the direction onto the map.
@@ -747,6 +760,8 @@ class Race {
       dirX = 0;
       dirY = 0;
     }
+    // Walking to a clicked point goes straight there; keys and the stick get help to follow the trails.
+    if (!this.clickTarget) [dirX, dirY] = this.alongTrail(at, dirX, dirY);
     const grade = this.gradeAt(at, dirX, dirY);
     if (this.started && !this.finished) {
       this.skier.advance(dirX, dirY, this.speed(trail, grade) * share, seconds, this.course.metersPerPixel,

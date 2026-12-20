@@ -22,6 +22,8 @@ python3 -m http.server 8000
 - Ingen meddelanderuta i mitten av skärmen: pilarna vid kanterna visar var man trycker.
 - Ingen rubrikrad: kartan tar hela skärmen. *Börja om*, *Välj en annan bana* och *Helskärm* ligger under ☰ uppe till höger.
 
+**Spårhjälp** (alla lägen där man genar: fri åkning, Xbox-läget och på håll): står man på ett spår och styr ungefär åt spårets håll (inom 40°) följer man spåret, även i kurvor och åt det håll spaken pekar i korsningar. Styr man tydligt åt ett annat håll lämnar man spåret. Klickar man på kartan går man rakt dit. Se `js/trailAssist.js`.
+
 ## Flerspelarläge
 
 *Spela som spel* → *Spela mot andra* → *Spela flera med kontroller*: välj bana, anslut 1–4 Xbox-kontroller (tryck A för att gå med) och skärmen delas, en del per spelare. Fri åkning, samma fart för alla, gemensam start efter nedräkning. Topplistan överst visar vem som var först till den senaste kontrollen och hur långt efter de andra är.
