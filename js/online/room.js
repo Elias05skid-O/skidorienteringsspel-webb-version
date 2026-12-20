@@ -10,6 +10,7 @@
 //   room.setCourse(c, s)  only the leader: the course { id, name } and settings for the next race
 //   room.sendState(state) where this device's skier is
 //   room.chooseProfile(p) the skier this player plays (Välj spelare); STANDARD_PROFILE for none
+//   room.chooseName(n)    this player's name (Välj spelare)
 //   room.sendEvent(to, e) something for another player (to: an id or 'all'), such as a gadget;
 //                         it arrives there as room.on('event', (fromId, event) => …)
 //   room.leave()
@@ -111,7 +112,8 @@ export class HostRoom extends Room {
         const state = cleanState(message.state);
         if (state) this.states[id] = state;
       } else if (id && message.type === Msg.PROFILE) {
-        this.setProfile(id, profileFromData(message.profile));
+        if (message.profile !== undefined) this.setProfile(id, profileFromData(message.profile));
+        if (typeof message.name === 'string') this.setName(id, message.name);
       } else if (id && message.type === Msg.EVENT) {
         const event = cleanEvent(message.event);
         if (event) this.deliver(id, String(message.to), event);
@@ -172,6 +174,17 @@ export class HostRoom extends Room {
 
   chooseProfile(profile) {
     this.setProfile(this.selfId, profile);
+  }
+
+  setName(id, name) {
+    const player = this.players.find((p) => p.id === id);
+    if (!player) return;
+    player.name = cleanName(name);
+    this.playersChanged();
+  }
+
+  chooseName(name) {
+    this.setName(this.selfId, name);
   }
 
   /** Passes an event on: to one player, or to everyone but the sender. */
@@ -326,6 +339,10 @@ export class GuestRoom extends Room {
 
   chooseProfile(profile) {
     this.conn.send({ type: Msg.PROFILE, profile: profileToData(profile) });
+  }
+
+  chooseName(name) {
+    this.conn.send({ type: Msg.PROFILE, name });
   }
 
   sendEvent(to, event) {

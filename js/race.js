@@ -70,8 +70,11 @@ const TOAST_SECONDS = 3;
 const TAIL = [225, 30, 45];
 const NEXT = [230, 40, 40];
 const DONE = [20, 160, 70];
-/** Everyone skis this much faster than the course's speeds say (1.133: 10 % and then 3 % more). */
-const SPEED_FACTOR = 1.133;
+/**
+ * Everyone skis this much faster than the course's speeds say: 10 %, then 3 % and then 5 % more. A room can
+ * choose a slower or faster game speed on top of this (option speedFactor, see gameSpeed.js).
+ */
+const SPEED_FACTOR = 1.133 * 1.05;
 /** Controls that give a gadget blink in this colour. */
 const GADGET = [245, 165, 0];
 const COURSE = 'rgb(177, 97, 254)';
@@ -151,6 +154,7 @@ const OTHERS_ALPHA = 0.45;
  *   resultActions [{ label, action }] buttons in the result box, for a managed race
  *   highlightControls a Set of control indexes that blink, such as those that give gadgets
  *   spares            places with spare equipment, drawn on the map: [{ x, y }]
+ *   speedFactor       the game speed, a factor on the normal speed (see gameSpeed.js)
  *   trailOverride (at, trail) → the trail type to ski at, such as a trail made during the race
  */
 class Race {
@@ -886,7 +890,8 @@ class Race {
 
   speed(trail, grade) {
     const slope = Number.isNaN(grade) ? 0 : grade;
-    return this.course.speedKmh(trail, slope) * SPEED_FACTOR * this.mode.speedFactor * this.effort / NORMAL_EFFORT
+    return this.course.speedKmh(trail, slope) * SPEED_FACTOR * (this.options.speedFactor ?? 1) * this.mode.speedFactor
+      * this.effort / NORMAL_EFFORT
       * profileFactor(this.profile, trail.key, grade) * this.effects.factor();
   }
 

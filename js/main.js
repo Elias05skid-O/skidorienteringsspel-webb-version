@@ -1,4 +1,7 @@
 // The screens of the game: the start screen, the course list, loading, and the race. As in the Mac game.
+import { DEFAULT_SETTINGS } from './online/protocol.js';
+import { GAME_SPEEDS } from './gameSpeed.js';
+import { MAX_PADS } from './gamepads.js';
 import { loadCatalog, loadCourse } from './course.js';
 import { startRace, SkiingMode, isTouchDevice } from './race.js';
 import { showLobby, startMultiplayer } from './multiplayer.js';
@@ -15,9 +18,9 @@ const chosen = { category: null, year: null, event: null, className: null, cours
 let lastPads = [];
 /**
  * The course list for a room (Spela flera på håll): onChosen(courseId, settings) when chosen, onBack, the
- * button's text, and the settings last chosen (with or without gadgets).
+ * button's text, and the settings last chosen (gadgets, game speed, mirrored map: see DEFAULT_SETTINGS).
  */
-const roomChoice = { onChosen: null, onBack: null, buttonText: 'Skapa rum →', settings: { gadgets: false } };
+const roomChoice = { onChosen: null, onBack: null, buttonText: 'Skapa rum →', settings: { ...DEFAULT_SETTINGS } };
 
 function show(html) {
   stopCurrent?.();
@@ -77,7 +80,7 @@ function showPlayChoice() {
 
 function showMultiplayerChoice() {
   showChoice('Flerspelarläge', 'Hur vill ni spela?', [
-    { title: 'Spela flera med kontroller', description: '1–4 Xbox-kontroller, skärmen delas',
+    { title: 'Spela flera med kontroller', description: `1–${MAX_PADS} Xbox-kontroller, skärmen delas`,
       action: () => showCourses('pads') },
     { title: 'Spela flera på håll', description: 'var och en på sin telefon, med en rumskod', action: () => showRemote() },
   ], showPlayChoice);
@@ -124,7 +127,10 @@ async function showCourses(kind) {
             ? 'Välj tävlingstyp, år, tävling, klass och bana, och hur fort det ska gå. Sedan drar du i SkiErgen.'
             : 'Välj tävlingstyp, år, tävling, klass och bana. Kartan visas bredvid.'}</div>
         </div>
-        <button class="btn" data-action="back">← Tillbaka</button>
+        <div class="select-actions">
+          <button class="btn" data-action="random" title="Väljer en bana på måfå bland alla">🎲 Slumpa bana</button>
+          <button class="btn" data-action="back">← Tillbaka</button>
+        </div>
       </header>
       <div class="select-body">
         <section class="choices">
@@ -153,6 +159,16 @@ async function showCourses(kind) {
 
   const categories = catalog.categories;
   const firstCategory = categories.find((c) => c.years.length > 0) ?? categories[0];
+  // Slumpa bana: any course of all, chosen as if clicked through the lists.
+  const allCourses = categories.flatMap((category) => category.years.flatMap((year) => year.events.flatMap((event) =>
+    event.classes.flatMap((cls) => cls.courses.map((course) => ({ category, year, event, cls, course }))))));
+  app.querySelector('[data-action=random]').addEventListener('click', () => {
+    if (allCourses.length === 0) return;
+    const pick = allCourses[Math.floor(Math.random() * allCourses.length)];
+    Object.assign(chosen, { category: pick.category.key, year: pick.year.year, event: pick.event.title,
+      className: pick.cls.name, courseId: pick.course.id });
+    render();
+  });
   const findCourse = () => {
     const category = categories.find((c) => c.key === chosen.category);
     const year = category?.years.find((y) => y.year === chosen.year);
@@ -242,7 +258,7 @@ async function showCourses(kind) {
 
   function buildPadsButton(area) {
     area.innerHTML = `<button class="btn primary wide mode" data-start="pads">
-      <b>Anslut kontroller →</b><small>fri åkning, 1–4 Xbox-kontroller</small></button>`;
+      <b>Anslut kontroller →</b><small>fri åkning, 1–${MAX_PADS} Xbox-kontroller</small></button>`;
     area.querySelector('[data-start]').addEventListener('click', () => {
       if (chosen.courseId) playTogether(chosen.courseId);
     });
@@ -250,18 +266,31 @@ async function showCourses(kind) {
 
   function buildRoomButton(area) {
     area.innerHTML = `
-      <div class="gadget-choice">
-        <button class="btn" data-gadgets="false"><b>Utan prylar</b><small>bara åkning</small></button>
-        <button class="btn" data-gadgets="true"><b>Med prylar</b><small>boost och prylar vid kontrollerna</small></button>
+      <div class="gadget-choice" data-setting="gadgets">
+        <button class="btn" data-value="false"><b>Utan prylar</b><small>bara åkning</small></button>
+        <button class="btn" data-value="true"><b>Med prylar</b><small>boost och prylar vid kontrollerna</small></button>
+      </div>
+      <div class="gadget-choice speed-choice" data-setting="speed">${Object.values(GAME_SPEEDS).map((s) => `
+        <button class="btn" data-value="${s.key}"><b>${s.name}</b><small>${speedWords(s)}</small></button>`).join('')}
+      </div>
+      <div class="gadget-choice" data-setting="mirror">
+        <button class="btn" data-value="false"><b>Vanlig karta</b><small>som den är</small></button>
+        <button class="btn" data-value="true"><b>Spegelvänd</b><small>vänster blir höger</small></button>
       </div>
       <button class="btn primary wide mode" data-start="room">
         <b>${escapeHtml(roomChoice.buttonText)}</b><small>fri åkning, alla med samma fart</small></button>`;
-    const showSettings = () => area.querySelectorAll('[data-gadgets]').forEach((b) => {
-      b.classList.toggle('chosen', (b.dataset.gadgets === 'true') === roomChoice.settings.gadgets);
+    // Each setting is a row of buttons; the chosen one is marked.
+    const valueOf = (setting, text) => (setting === 'speed' ? text : text === 'true');
+    const showSettings = () => area.querySelectorAll('[data-setting]').forEach((row) => {
+      row.querySelectorAll('[data-value]').forEach((b) => {
+        b.classList.toggle('chosen', valueOf(row.dataset.setting, b.dataset.value) === roomChoice.settings[row.dataset.setting]);
+      });
     });
-    area.querySelectorAll('[data-gadgets]').forEach((b) => b.addEventListener('click', () => {
-      roomChoice.settings = { gadgets: b.dataset.gadgets === 'true' };
-      showSettings();
+    area.querySelectorAll('[data-setting]').forEach((row) => row.querySelectorAll('[data-value]').forEach((b) => {
+      b.addEventListener('click', () => {
+        roomChoice.settings = { ...roomChoice.settings, [row.dataset.setting]: valueOf(row.dataset.setting, b.dataset.value) };
+        showSettings();
+      });
     }));
     showSettings();
     area.querySelector('[data-start]').addEventListener('click', () => {
@@ -331,6 +360,12 @@ async function showCourses(kind) {
   }
 
   render();
+}
+
+/** A game speed in words, such as "15 % snabbare" (compared with how the game was before normal was 5 % faster). */
+function speedWords(speed) {
+  const percent = Math.round((speed.factor * 1.05 - 1) * 100);
+  return speed.key === 'normal' ? 'standardfart' : `${Math.abs(percent)} % ${percent < 0 ? 'långsammare' : 'snabbare'}`;
 }
 
 function option(html, selected, onClick, twoLines = false) {

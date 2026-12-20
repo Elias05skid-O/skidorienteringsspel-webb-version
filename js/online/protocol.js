@@ -5,7 +5,7 @@
 //   host → guest   WELCOME { you, code, courseId, courseName, settings, players }
 //   host → guest   REFUSED { reason }                           and the connection is closed
 //   host → all     PLAYERS { players }                          someone joined or left
-//   guest → host   PROFILE { profile }                          the guest chose a skier (Välj spelare)
+//   guest → host   PROFILE { profile?, name? }                  the guest chose a skier or a name (Välj spelare)
 //   host → all     START   { countdown, gadgetControls, spares } the race starts in countdown seconds;
 //                                                                 gadgetControls: the controls that give gadgets;
 //                                                                 spares: where the spare equipment is ([{ x, y }])
@@ -21,9 +21,10 @@
 //
 // Everything that comes from another device is checked here before the game uses it.
 import { profileFromData } from '../profile.js';
+import { GAME_SPEEDS } from '../gameSpeed.js';
 
 /** Raised when the messages change so that older versions of the page cannot play with newer ones. */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 export const Msg = Object.freeze({
   HELLO: 'hello', WELCOME: 'welcome', REFUSED: 'refused', PLAYERS: 'players', START: 'start',
@@ -31,8 +32,11 @@ export const Msg = Object.freeze({
   NEW_GAME: 'new-game', COURSE: 'course',
 });
 
-/** How the leader set up the race: { gadgets: true or false }. */
-export const DEFAULT_SETTINGS = Object.freeze({ gadgets: false });
+/**
+ * How the leader set up the race: with gadgets or not, the game speed (a key of GAME_SPEEDS) and whether the
+ * map is mirrored.
+ */
+export const DEFAULT_SETTINGS = Object.freeze({ gadgets: false, speed: 'normal', mirror: false });
 
 /** What else the leader says at the start: { gadgetControls: [control indexes], spares: [{ x, y }] }. */
 export function cleanStartInfo(data) {
@@ -46,7 +50,12 @@ export function cleanStartInfo(data) {
 }
 
 export function cleanSettings(data) {
-  return { gadgets: isObject(data) && data.gadgets === true };
+  const given = isObject(data) ? data : {};
+  return {
+    gadgets: given.gadgets === true,
+    speed: Object.hasOwn(GAME_SPEEDS, given.speed) ? given.speed : DEFAULT_SETTINGS.speed,
+    mirror: given.mirror === true,
+  };
 }
 
 /** The most an event (see EVENT) may be, as JSON. */

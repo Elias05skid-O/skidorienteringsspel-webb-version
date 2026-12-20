@@ -15,6 +15,7 @@ import { spareAt } from './spares.js';
 import { TrailType } from '../course.js';
 import { displayName } from '../skiers.js';
 import { escapeHtml } from '../format.js';
+import { gameSpeed } from '../gameSpeed.js';
 
 const GO_SHOWN_SECONDS = 1.2;
 const NOTICE_SECONDS = 2.5;
@@ -112,6 +113,7 @@ class OnlineGame {
       onPunch: (index) => this.punched(index),
       highlightControls: this.gadgetControls,
       spares: this.spares,
+      speedFactor: gameSpeed(room.settings.speed).factor,
       trailOverride: (at, trail) => this.trailAt(at, trail),
     });
     this.race.waitAtStart();

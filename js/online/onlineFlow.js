@@ -10,8 +10,22 @@ import { chooseSpares } from './spares.js';
 import { gadgetListHtml } from './gadgetList.js';
 import { escapeHtml } from '../format.js';
 import { cssColor } from '../playerColors.js';
+import { gameSpeed } from '../gameSpeed.js';
+import { mirrorCourse } from '../mirror.js';
 
-const NAME_KEY = 'skidorientering-namn';
+/** How long after the last key the name typed in Välj spelare is sent, in milliseconds. */
+const NAME_SEND_MS = 400;
+
+/** The name a player has until they write their own: a number with three digits, such as 472. */
+function numberName() {
+  return String(100 + Math.floor(Math.random() * 900));
+}
+
+/** What the leader chose, in a few words, such as "Med prylar · Snabb fart · Spegelvänd karta". */
+function settingsText(settings) {
+  return [settings.gadgets ? 'Med prylar och boost' : 'Utan prylar', `${gameSpeed(settings.speed).name} fart`,
+    ...(settings.mirror ? ['Spegelvänd karta'] : [])].join(' · ');
+}
 
 /**
  * @typedef Nav what the page around gives
@@ -23,7 +37,7 @@ const NAME_KEY = 'skidorientering-namn';
  */
 
 /**
- * The first screen: your name, and create a room or join one with a code.
+ * The first screen: create a room or join one with a code. The name is chosen in the waiting room.
  * @param app the element to fill
  * @param nav see Nav
  * @param options { code: prefilled code, message: shown at the top, such as why the last room ended }
@@ -36,8 +50,6 @@ export function showRemoteStart(app, nav, options = {}) {
         <h1 class="choice-title">Spela flera på håll</h1>
         <div class="question">Spela mot andra på deras egna telefoner eller datorer, var ni än är.</div>
         <div class="remote-message hidden"></div>
-        <label class="field"><span>Ditt namn</span>
-          <input class="name" maxlength="16" autocomplete="nickname" placeholder="Namn"></label>
         <button class="btn primary huge choice" data-action="create">Skapa rum<small>du väljer banan och startar loppet</small></button>
         <div class="or muted">eller</div>
         <label class="field"><span>Rumskod</span>
@@ -46,10 +58,8 @@ export function showRemoteStart(app, nav, options = {}) {
         <button class="btn back-button" data-action="back">← Tillbaka</button>
       </div>
     </main>`;
-  const nameInput = app.querySelector('.name');
   const codeInput = app.querySelector('.code');
   const message = app.querySelector('.remote-message');
-  nameInput.value = localStorage.getItem(NAME_KEY) ?? '';
   codeInput.value = cleanRoomCode(options.code ?? '');
   const say = (text) => {
     message.textContent = text;
@@ -59,32 +69,19 @@ export function showRemoteStart(app, nav, options = {}) {
   codeInput.addEventListener('input', () => {
     codeInput.value = cleanRoomCode(codeInput.value);
   });
-  const name = () => {
-    const value = nameInput.value.trim();
-    if (!value) {
-      say('Skriv ditt namn först.');
-      nameInput.focus();
-      return null;
-    }
-    localStorage.setItem(NAME_KEY, value);
-    return value;
-  };
   app.querySelector('[data-action=back]').addEventListener('click', nav.back);
   app.querySelector('[data-action=create]').addEventListener('click', () => {
-    const me = name();
-    if (me) nav.chooseCourse((courseId, settings) => createRoom(app, nav, me, courseId, settings),
+    nav.chooseCourse((courseId, settings) => createRoom(app, nav, numberName(), courseId, settings),
       { onBack: () => showRemoteStart(app, nav), buttonText: 'Skapa rum →' });
   });
   const join = () => {
-    const me = name();
-    if (!me) return;
     const code = cleanRoomCode(codeInput.value);
     if (!isRoomCode(code)) {
       say('Rumskoden är fyra tecken, till exempel K7MX.');
       codeInput.focus();
       return;
     }
-    joinRoom(app, nav, me, code);
+    joinRoom(app, nav, numberName(), code);
   };
   app.querySelector('[data-action=join]').addEventListener('click', join);
   codeInput.addEventListener('keydown', (e) => {
@@ -134,6 +131,11 @@ function showRoom(app, nav, room, firstCourse) {
   let stopGame = null;
   const unlisten = [];
   const link = `${location.origin}${location.pathname}?rum=${room.code}`;
+  /** The name this player had on coming in, kept when no name of their own is written. */
+  const ownNumber = room.self?.name ?? numberName();
+  let nameTimer = null;
+  /** The map as the race is skied on it: mirrored if the leader chose that. */
+  const raceCourse = (course) => (room.settings.mirror ? mirrorCourse(course) : course);
 
   const end = () => {
     active = false;
@@ -197,7 +199,7 @@ function showRoom(app, nav, room, firstCourse) {
     if (!active || view !== 'race') return;
     // The start is at the same moment for everyone, also if the map took a while to load here.
     const left = Math.max(0, (startAt - performance.now()) / 1000);
-    stopGame = startOnlineGame(app, course, room, left, info, { leave, newGame: () => newGame() });
+    stopGame = startOnlineGame(app, raceCourse(course), room, left, info, { leave, newGame: () => newGame() });
   }
 
   /** The leader's Nytt spel: everyone back to the waiting room, the leader to the course list. */
@@ -237,10 +239,10 @@ function showRoom(app, nav, room, firstCourse) {
           <button class="btn share" data-action="share">Dela länk till rummet</button>
           <div class="room-course">${choosingCourse ? '<span class="muted">Ledaren väljer en ny bana …</span>'
     : `<span class="muted">Bana:</span> ${escapeHtml(room.courseName)}`}</div>
-          <div class="muted room-settings">${room.settings.gadgets ? 'Med prylar och boost' : 'Utan prylar'}</div>
+          <div class="muted room-settings">${escapeHtml(settingsText(room.settings))}</div>
           <ul class="room-players"></ul>
           <div class="muted room-status"></div>
-          <button class="btn huge" data-action="choose">Välj spelare</button>
+          <button class="btn huge choice" data-action="choose">Välj spelare<small>ditt namn och vem du åker som</small></button>
           <button class="btn" data-action="gadgets">Prylar – vad de gör</button>
           ${room.isHost ? '<button class="btn primary huge" data-action="start">Starta loppet</button>' : ''}
           <button class="btn back-button" data-action="leave">Lämna rummet</button>
@@ -281,7 +283,7 @@ function showRoom(app, nav, room, firstCourse) {
     const gadgets = room.settings.gadgets;
     room.start({
       gadgetControls: gadgets ? chooseGadgetControls(course.layout.controls.length) : [],
-      spares: gadgets ? chooseSpares(course) : [],
+      spares: gadgets ? chooseSpares(raceCourse(course)) : [],
     });
   }
 
@@ -299,17 +301,26 @@ function showRoom(app, nav, room, firstCourse) {
     app.querySelector('[data-action=back]').addEventListener('click', showRoomView);
   }
 
-  /** Välj spelare: the skiers to choose between, and none (the standard skier, with your own name). */
+  /**
+   * Välj spelare: your name, and the skiers to choose between, or none (the standard skier, with your own name).
+   * Without a name of your own you are a number; without a skier you ski at the standard speed.
+   */
   function showSkierView() {
     view = 'skiers';
     const choices = [STANDARD_PROFILE, ...SKIERS];
+    const ownName = room.self?.name && room.self.name !== ownNumber ? room.self.name : '';
     app.innerHTML = `
       <main class="start">
         <div class="start-inner remote skiers-view">
           <h1 class="choice-title">Välj spelare</h1>
+          <label class="field"><span>Ditt namn</span>
+            <input class="name" maxlength="16" autocomplete="nickname" placeholder="${escapeHtml(ownNumber)}"
+              value="${escapeHtml(ownName)}"></label>
+          <div class="muted">Skriver du inget heter du ${escapeHtml(ownNumber)}. Väljer du ingen åkare får du
+            standardfarten.</div>
           <div class="skier-grid">${choices.map((profile, i) => {
     const traits = describeSkier(profile);
-    const title = i === 0 ? escapeHtml(room.self?.name ?? 'Ingen') : escapeHtml(profile.name);
+    const title = i === 0 ? `<span class="own-name">${escapeHtml(room.self?.name ?? ownNumber)}</span>` : escapeHtml(profile.name);
     const about = i === 0 ? 'ingen vald – standardfart överallt'
       : traits.length ? traits.map(escapeHtml).join('<br>') : 'standardfart överallt';
     return `<button class="btn skier" data-skier="${i}"><b>${title}</b><small>${about}</small></button>`;
@@ -320,11 +331,30 @@ function showRoom(app, nav, room, firstCourse) {
     app.querySelectorAll('[data-skier]').forEach((button) => button.addEventListener('click', () => {
       room.chooseProfile(choices[Number(button.dataset.skier)]);
     }));
-    app.querySelector('[data-action=back]').addEventListener('click', showRoomView);
+    const nameInput = app.querySelector('.name');
+    nameInput.addEventListener('input', () => {
+      clearTimeout(nameTimer);
+      nameTimer = setTimeout(sendName, NAME_SEND_MS);
+    });
+    const sendName = () => {
+      clearTimeout(nameTimer);
+      const name = nameInput.value.trim() || ownNumber;
+      if (name !== room.self?.name) room.chooseName(name);
+    };
+    nameInput.addEventListener('change', sendName);
+    nameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') nameInput.blur();
+    });
+    app.querySelector('[data-action=back]').addEventListener('click', () => {
+      sendName();
+      showRoomView();
+    });
     markChosen();
   }
 
   function markChosen() {
+    const own = app.querySelector('.own-name');
+    if (own) own.textContent = room.self?.name ?? ownNumber;
     const chosenId = room.self?.profile?.id ?? STANDARD_PROFILE.id;
     const choices = [STANDARD_PROFILE, ...SKIERS];
     app.querySelectorAll('[data-skier]').forEach((button) => {

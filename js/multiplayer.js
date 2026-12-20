@@ -46,7 +46,7 @@ export function showLobby(app, courseName, earlier, onStart, onBack) {
     <main class="lobby">
       <h1>Flera spelare</h1>
       <div class="muted lobby-course">${escapeHtml(courseName)}</div>
-      <div class="lobby-how">Anslut 1–4 Xbox-kontroller och tryck <b>A</b> på kontrollen för att gå med.
+      <div class="lobby-how">Anslut 1–${MAX_PADS} Xbox-kontroller och tryck <b>A</b> på kontrollen för att gå med.
         Starta här eller med menyknappen ☰ på en kontroll.</div>
       <div class="slots">${Array.from({ length: MAX_PADS }, (_, i) => `
         <div class="slot" data-slot="${i}"><b>Spelare ${i + 1}</b><span></span></div>`).join('')}</div>
@@ -175,7 +175,7 @@ class MultiplayerRace {
         </header>
         <div class="multi-grid players-${count}">
           ${players.map(() => '<div class="multi-part"></div>').join('')}
-          ${count === 3 ? `<div class="multi-help"><b>Kontrollen</b><br><br>${CONTROLLER_HELP.join('<br>')}</div>` : ''}
+          ${count > 1 && count % 2 === 1 ? `<div class="multi-help"><b>Kontrollen</b><br><br>${CONTROLLER_HELP.join('<br>')}</div>` : ''}
         </div>
         <div class="multi-menu hidden"><div class="menu-card"><h2>Meny</h2><div class="menu-options"></div>
           <div class="muted menu-hint">${MENU_HINT}</div></div></div>

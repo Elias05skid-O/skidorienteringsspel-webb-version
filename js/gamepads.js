@@ -3,7 +3,7 @@
 // been pressed while the page is open.
 
 /** At most this many players. */
-export const MAX_PADS = 4;
+export const MAX_PADS = 8;
 
 /** The buttons, named as on an Xbox controller, in the browser's standard layout. */
 export const Button = {
