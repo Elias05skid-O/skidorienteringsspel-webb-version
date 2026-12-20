@@ -11,7 +11,7 @@ export const ONLINE_RULES = Object.freeze({
   /** A gadget at every this many controls (2 = controls 2, 4, 6 …), if the player has none already. */
   gadgetEvery: 2,
   /** The boost: how long it lasts and how much faster, in real seconds. */
-  boostSeconds: 3,
+  boostSeconds: 5,
   boostFactor: 1.5,
   /** How long the boost takes to charge, in real seconds. */
   boostChargeSeconds: 20,

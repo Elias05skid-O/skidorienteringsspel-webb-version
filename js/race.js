@@ -114,7 +114,7 @@ export function startOnlineRace(root, course, options) {
 /** With a game controller: how fast the right stick turns the map, at most, in radians per real second. */
 const MAP_TURN_SPEED = 150 * Math.PI / 180;
 /** With a game controller: how long a boost lasts, in real seconds. */
-export const BOOST_SECONDS = 3;
+export const BOOST_SECONDS = 5;
 /** With a game controller: how long the boost takes to charge, in real seconds. */
 export const BOOST_CHARGE_SECONDS = 20;
 /** With a game controller: the boost gives full gas and this much more speed. */

@@ -240,8 +240,14 @@ class OnlineGame {
     this.gadget = null;
     const bar = this.app.querySelector('.gadget-bar');
     bar.addEventListener('pointerdown', (e) => e.stopPropagation());
-    this.slot.addEventListener('click', () => this.useGadget());
-    this.boostButton.addEventListener('click', () => this.useBoost());
+    // pointerdown, not click: the browser only makes clicks of the first finger, and the first finger is
+    // usually on the stick. This way a second finger can boost or use the gadget while steering.
+    const onPress = (element, action) => element.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      action();
+    });
+    onPress(this.slot, () => this.useGadget());
+    onPress(this.boostButton, () => this.useBoost());
     // On a computer: B for the boost, G for the gadget.
     this.onKey = (e) => {
       if (e.code === 'KeyB') this.useBoost();
