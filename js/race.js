@@ -69,8 +69,8 @@ const TOAST_SECONDS = 3;
 const TAIL = [225, 30, 45];
 const NEXT = [230, 40, 40];
 const DONE = [20, 160, 70];
-/** Everyone skis this much faster than the course's speeds say (1.1 = 10 % faster). */
-const SPEED_FACTOR = 1.1;
+/** Everyone skis this much faster than the course's speeds say (1.133: 10 % and then 3 % more). */
+const SPEED_FACTOR = 1.133;
 /** Controls that give a gadget blink in this colour. */
 const GADGET = [245, 165, 0];
 const COURSE = 'rgb(177, 97, 254)';
@@ -267,8 +267,12 @@ class Race {
       items = [{ label: 'Börja om', action: () => this.startOver() },
         { label: 'Välj en annan bana', action: () => this.back() }];
     }
-    if (items && this.touch && document.fullscreenEnabled) {
-      items = [...items, { label: 'Helskärm av/på', action: () => toggleFullscreen() }];
+    // Phones that can (Android) go full screen at once; an iPhone cannot from Safari, so it is told how to put
+    // the game on the home screen, which opens it full screen. Already opened from there, nothing to do.
+    if (items && this.touch && !openedAsApp()) {
+      items = [...items, canFullscreen()
+        ? { label: 'Helskärm av/på', action: () => toggleFullscreen() }
+        : { label: 'Helskärm', action: () => this.showFullscreenHelp() }];
     }
     return items;
   }
@@ -283,6 +287,26 @@ class Race {
       this.toggleCornerMenu(false);
       this.menuItems[Number(b.dataset.menu)].action();
     }));
+  }
+
+  /** How to get the game full screen on an iPhone: from the home screen. */
+  showFullscreenHelp() {
+    const box = document.createElement('div');
+    box.className = 'fullscreen-help';
+    box.innerHTML = `<div class="menu-card">
+        <h2>Helskärm på iPhone</h2>
+        <div>Safari på iPhone kan inte visa spelet i helskärm. Lägg spelet på hemskärmen i stället, så fyller det
+          hela skärmen när du öppnar det därifrån:</div>
+        <ol>
+          <li>Tryck på <b>Dela</b> (rutan med pilen uppåt) längst ner eller uppe i Safari.</li>
+          <li>Välj <b>Lägg till på hemskärmen</b> och tryck <b>Lägg till</b>.</li>
+          <li>Öppna <b>Skidorientering</b> från hemskärmen.</li>
+        </ol>
+        <button class="btn primary huge" data-action="close-help">OK</button>
+      </div>`;
+    box.addEventListener('pointerdown', (e) => e.stopPropagation());
+    box.querySelector('[data-action=close-help]').addEventListener('click', () => box.remove());
+    this.root.appendChild(box);
   }
 
   toggleCornerMenu(open = this.cornerMenu.classList.contains('hidden')) {
@@ -865,6 +889,11 @@ class Race {
     this.effects.addFading(factor, seconds, name);
   }
 
+  /** True while held still (see holdStill). */
+  isHeldStill() {
+    return Boolean(this.stillUntil) && now() < this.stillUntil;
+  }
+
   /** Stops the skier, who cannot move for some seconds; the clock goes on. */
   holdStill(seconds) {
     this.stillUntil = now() + seconds;
@@ -1439,9 +1468,23 @@ class Race {
   }
 }
 
+/** True when the page can go full screen (not Safari on an iPhone). */
+function canFullscreen() {
+  return Boolean(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+}
+
+/** True when the game was opened from the home screen, and so fills the screen already. */
+function openedAsApp() {
+  return navigator.standalone === true || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+}
+
 function toggleFullscreen() {
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  else document.documentElement.requestFullscreen().catch(() => {});
+  const page = document.documentElement;
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    (document.exitFullscreen ?? document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
+  } else {
+    (page.requestFullscreen ?? page.webkitRequestFullscreen)?.call(page)?.catch?.(() => {});
+  }
 }
 
 function passed(from, to, target) {

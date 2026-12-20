@@ -1,6 +1,7 @@
 // The race on this device against the others in the room: the map fills the screen, the leaderboard sits at
 // the top, and the ☰ menu in the corner holds what the game offers. After the finish the player can watch the
-// others. With gadgets there is a boost button and a field for the gadget picked up at the controls.
+// others. With gadgets there is a boost button, a field for the gadget picked up at the controls, and a push
+// button for pushing over someone skiing close by (see push.js).
 import { startOnlineRace } from '../race.js';
 import { leaderboard, showLeaderboard } from '../leaderboard.js';
 import { stateToSend } from './protocol.js';
@@ -8,6 +9,7 @@ import { ONLINE_RULES } from './rules.js';
 import { pickGadget, gadgetById, leaderOf, standings } from './gadgets.js';
 import { Marks, MARK_KINDS } from './marks.js';
 import { gadgetListHtml } from './gadgetList.js';
+import { PUSH_RULES, brokenFactor, brokenText, nearestWithin, rollFall } from './push.js';
 import { TrailType } from '../course.js';
 import { displayName } from '../skiers.js';
 import { escapeHtml } from '../format.js';
@@ -67,6 +69,7 @@ class OnlineGame {
         </div>
         ${this.gadgets ? `<div class="gadget-bar">
           <div class="gadget-active hidden"></div>
+          <button class="push-button" aria-label="Knuffa"><span>🤜</span><b>KNUFFA</b></button>
           <button class="gadget-slot empty" aria-label="Pryl"><span></span></button>
           <button class="boost-button" aria-label="Boost"><span class="boost-charge"></span><b>BOOST</b></button>
         </div>` : ''}
@@ -275,12 +278,17 @@ class OnlineGame {
       e.preventDefault();
       action();
     });
+    this.pushButton = this.app.querySelector('.push-button');
+    this.lastTap = 0;
+    this.broken = { pole: false, ski: false };
     onPress(this.slot, () => this.useGadget());
     onPress(this.boostButton, () => this.useBoost());
-    // On a computer: B for the boost, G for the gadget.
+    onPress(this.pushButton, () => this.tapPush());
+    // On a computer: B for the boost, G for the gadget, K to push.
     this.onKey = (e) => {
       if (e.code === 'KeyB') this.useBoost();
       else if (e.code === 'KeyG') this.useGadget();
+      else if (e.code === 'KeyK') this.tapPush();
     };
     window.addEventListener('keydown', this.onKey);
     let last = performance.now();
@@ -293,6 +301,7 @@ class OnlineGame {
         this.boostCharge = Math.min(1, this.boostCharge + seconds / ONLINE_RULES.boostChargeSeconds);
       }
       this.showBoost(t);
+      this.pushButton.classList.toggle('near', Boolean(this.pushTarget()));
       this.updateMarking(t);
       this.checkPoop();
       this.showActive(t);
@@ -312,6 +321,52 @@ class OnlineGame {
     this.boostButton.classList.toggle('ready', this.boostCharge >= 1 && !boosting);
     this.boostButton.classList.toggle('on', boosting);
     this.boostButton.querySelector('.boost-charge').style.height = `${(boosting ? 1 : this.boostCharge) * 100}%`;
+  }
+
+  // ------------------------------------------------------------ pushing someone over (see push.js)
+
+  /** The nearest other player still racing, close enough to push, or null. */
+  pushTarget() {
+    const status = this.race.status();
+    if (!this.racingSince || status.finished || this.race.isHeldStill()) return null;
+    const others = this.room.players
+      .filter((p) => p.id !== this.room.selfId && this.states[p.id] && !this.states[p.id].finished)
+      .map((p) => ({ id: p.id, position: this.states[p.id].position }));
+    return nearestWithin(status.position, others, PUSH_RULES.meters / this.course.metersPerPixel);
+  }
+
+  /** One tap on the push button: a small chance to push the nearest one over. */
+  tapPush() {
+    const target = this.pushTarget();
+    const t = performance.now();
+    if (!target || t - this.lastTap < PUSH_RULES.tapGapMs) return;
+    this.lastTap = t;
+    this.pushButton.classList.remove('tapped');
+    void this.pushButton.offsetWidth;
+    this.pushButton.classList.add('tapped');
+    if (Math.random() < PUSH_RULES.chance) this.room.sendEvent(target.id, { type: 'push' });
+  }
+
+  /** Pushed over by someone: lies still for a while, and may break a pole or a ski. */
+  pushedOver(from) {
+    if (!this.racingSince || this.race.status().finished || this.race.isHeldStill()) return;
+    const fall = rollFall();
+    this.race.holdStill(fall.seconds);
+    this.timers.push({ symbol: '💥', until: performance.now() + fall.seconds * 1000 });
+    const pole = fall.pole && !this.broken.pole;
+    const ski = fall.ski && !this.broken.ski;
+    this.broken = { pole: this.broken.pole || pole, ski: this.broken.ski || ski };
+    const factor = brokenFactor(this.broken);
+    if (factor < 1) this.race.setSpeedEffect('broken', factor, Infinity);
+    const broke = brokenText(pole, ski);
+    this.notify(`${this.nameOf(from)} knuffade omkull dig! Du ligger i ${fall.seconds} s${broke
+      ? ` – ${broke}, du åker nu ${Math.round((1 - factor) * 100)} % långsammare` : ''}`, Math.max(fall.seconds, 3));
+    this.room.sendEvent(from, { type: 'fell', seconds: fall.seconds, pole, ski });
+  }
+
+  nameOf(id) {
+    const player = this.room.players.find((p) => p.id === id);
+    return player ? displayName(player) : 'Någon';
   }
 
   /** At a blinking control a gadget, if the player has none; which one depends on the place. */
@@ -413,7 +468,13 @@ class OnlineGame {
     const box = this.app.querySelector('.gadget-active');
     this.timers = this.timers.filter((x) => t < x.until);
     const going = [...this.marking.map((m) => ({ symbol: MARK_KINDS[m.kind].symbol, until: m.until })), ...this.timers];
-    const text = going.map((x) => `${x.symbol} ${Math.ceil((x.until - t) / 1000)} s`).join('  ');
+    const parts = going.map((x) => `${x.symbol} ${Math.ceil((x.until - t) / 1000)} s`);
+    const factor = brokenFactor(this.broken);
+    if (factor < 1) {
+      const what = this.broken.pole && this.broken.ski ? 'Stav och skida av' : this.broken.ski ? 'Skida av' : 'Stav av';
+      parts.unshift(`${what} −${Math.round((1 - factor) * 100)} %`);
+    }
+    const text = parts.join('  ');
     box.textContent = text;
     box.classList.toggle('hidden', !text);
   }
@@ -446,6 +507,17 @@ class OnlineGame {
     if (event.type === 'mark') {
       const points = Array.isArray(event.points) ? event.points.filter((n) => Number.isFinite(n)) : [];
       this.addMark(`${from}:${String(event.id)}`, String(event.kind), from, points);
+      return;
+    }
+    if (event.type === 'push') {
+      this.pushedOver(from);
+      return;
+    }
+    if (event.type === 'fell') {
+      const seconds = Number(event.seconds);
+      if (!Number.isFinite(seconds)) return;
+      const broke = brokenText(event.pole === true, event.ski === true);
+      this.notify(`Du knuffade omkull ${this.nameOf(from)}, som ligger i ${Math.round(seconds)} s${broke ? ` – ${broke}!` : '!'}`);
       return;
     }
     if (event.type !== 'gadget') return;

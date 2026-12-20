@@ -512,3 +512,20 @@ h1, h2, h3 { margin: 0; }
   color: #fff; font-weight: 700; padding: 4px 10px; border-radius: 12px; font-size: 15px;
 }
 .gadget-active.hidden { display: none; }
+
+/* How to get full screen on an iPhone */
+.fullscreen-help { position: absolute; inset: 0; z-index: 9; background: rgba(10, 25, 45, 0.6); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.fullscreen-help ol { text-align: left; padding-left: 22px; margin: 4px 0; line-height: 1.5; }
+.fullscreen-help .menu-card > div { text-align: left; }
+
+/* The push button: grey until someone is close enough */
+.push-button {
+  width: 64px; height: 64px; border-radius: 50%; padding: 0; cursor: pointer; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 0; border: 2px solid var(--border); background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2); opacity: 0.45; filter: grayscale(1);
+}
+.push-button span { font-size: 26px; line-height: 1; }
+.push-button b { font-size: 10px; color: rgb(170, 40, 40); }
+.push-button.near { opacity: 1; filter: none; border-color: rgb(200, 50, 50); }
+.push-button.tapped { animation: push-tap 0.2s ease-out; }
+@keyframes push-tap { 0% { transform: scale(0.85); } 100% { transform: scale(1); } }
