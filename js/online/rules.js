@@ -8,8 +8,8 @@ export const ONLINE_RULES = Object.freeze({
   sendEveryMs: 100,
 
   // With gadgets (the leader chooses when choosing the course):
-  /** A gadget at every this many controls (2 = controls 2, 4, 6 …), if the player has none already. */
-  gadgetEvery: 2,
+  // Which controls give gadgets: chooseGadgetControls in gadgets.js. A player gets one there if the gadget
+  // field is empty.
   /** The boost: how long it lasts and how much faster, in real seconds. */
   boostSeconds: 5,
   boostFactor: 1.5,

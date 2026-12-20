@@ -5,6 +5,8 @@ import { startOnlineGame } from './onlineGame.js';
 import { chooseTransport } from '../net/transport.js';
 import { STANDARD_PROFILE } from '../profile.js';
 import { SKIERS, describeSkier, displayName } from '../skiers.js';
+import { chooseGadgetControls } from './gadgets.js';
+import { gadgetListHtml } from './gadgetList.js';
 import { escapeHtml } from '../format.js';
 import { cssColor } from '../playerColors.js';
 
@@ -162,8 +164,8 @@ function showRoom(app, nav, room, firstCourse) {
     end();
     showRemoteStart(app, nav, { message: reason });
   }));
-  unlisten.push(room.on('start', (countdown) => {
-    if (active) startGame(countdown);
+  unlisten.push(room.on('start', (countdown, info) => {
+    if (active) startGame(countdown, info);
   }));
   // The others: the leader ended the race and is choosing a course; then the course is chosen.
   unlisten.push(room.on('newGame', () => {
@@ -181,7 +183,7 @@ function showRoom(app, nav, room, firstCourse) {
     if (view === 'room') showRoomView();
   }));
 
-  async function startGame(countdown) {
+  async function startGame(countdown, info) {
     view = 'race';
     const startAt = performance.now() + countdown * 1000;
     let course;
@@ -194,7 +196,7 @@ function showRoom(app, nav, room, firstCourse) {
     if (!active || view !== 'race') return;
     // The start is at the same moment for everyone, also if the map took a while to load here.
     const left = Math.max(0, (startAt - performance.now()) / 1000);
-    stopGame = startOnlineGame(app, course, room, left, { leave, newGame: () => newGame() });
+    stopGame = startOnlineGame(app, course, room, left, info, { leave, newGame: () => newGame() });
   }
 
   /** The leader's Nytt spel: everyone back to the waiting room, the leader to the course list. */
@@ -238,6 +240,7 @@ function showRoom(app, nav, room, firstCourse) {
           <ul class="room-players"></ul>
           <div class="muted room-status"></div>
           <button class="btn huge" data-action="choose">Välj spelare</button>
+          <button class="btn" data-action="gadgets">Prylar – vad de gör</button>
           ${room.isHost ? '<button class="btn primary huge" data-action="start">Starta loppet</button>' : ''}
           <button class="btn back-button" data-action="leave">Lämna rummet</button>
         </div>
@@ -245,7 +248,8 @@ function showRoom(app, nav, room, firstCourse) {
     showPlayers();
     app.querySelector('[data-action=leave]').addEventListener('click', leave);
     app.querySelector('[data-action=choose]').addEventListener('click', showSkierView);
-    app.querySelector('[data-action=start]')?.addEventListener('click', () => room.start());
+    app.querySelector('[data-action=start]')?.addEventListener('click', startRace);
+    app.querySelector('[data-action=gadgets]').addEventListener('click', showGadgetView);
     app.querySelector('[data-action=share]').addEventListener('click', () => share(app.querySelector('[data-action=share]')));
   }
 
@@ -263,6 +267,31 @@ function showRoom(app, nav, room, firstCourse) {
       ? (room.players.length === 1 ? 'Ge koden till de andra så de kan gå med. Du kan också starta själv.'
         : `${room.players.length} spelare i rummet.`)
       : choosingCourse ? 'Väntar på att ledaren väljer bana …' : 'Väntar på att ledaren startar loppet …';
+  }
+
+  /** The leader starts: the controls that give gadgets are chosen here, the same for everyone. */
+  async function startRace() {
+    let course;
+    try {
+      course = await coursePromise;
+    } catch (e) {
+      return;
+    }
+    room.start({ gadgetControls: room.settings.gadgets ? chooseGadgetControls(course.layout.controls.length) : [] });
+  }
+
+  /** The list of gadgets and what they do. */
+  function showGadgetView() {
+    view = 'gadgets';
+    app.innerHTML = `
+      <main class="start">
+        <div class="start-inner remote">
+          <h1 class="choice-title">Prylar</h1>
+          ${gadgetListHtml()}
+          <button class="btn back-button" data-action="back">← Tillbaka till rummet</button>
+        </div>
+      </main>`;
+    app.querySelector('[data-action=back]').addEventListener('click', showRoomView);
   }
 
   /** Välj spelare: the skiers to choose between, and none (the standard skier, with your own name). */

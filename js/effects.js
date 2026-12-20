@@ -16,7 +16,16 @@ export class SpeedEffects {
     this.effects.push({ factor, left: seconds, name });
   }
 
-  /** Lets race time pass, and drops the effects that ran out. */
+  /**
+   * Sets an effect that is kept up as long as something goes on, such as skiing through something: setting it
+   * again replaces the one before with the same key instead of adding one more.
+   */
+  set(key, factor, seconds) {
+    this.effects = this.effects.filter((e) => e.key !== key);
+    this.effects.push({ factor, left: seconds, name: key, key });
+  }
+
+  /** Lets time pass, and drops the effects that ran out. */
   update(seconds) {
     for (const e of this.effects) e.left -= seconds;
     this.effects = this.effects.filter((e) => e.left > 0);

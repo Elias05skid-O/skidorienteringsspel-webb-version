@@ -1,6 +1,7 @@
 // Help to follow a trail when skiing freely: on a trail, steering roughly along it bends the direction so the
 // skier follows the trail, also round bends and the way the stick points at junctions. Steering clearly away
 // from the trail leaves it as usual. As TrailAssist.java in the Mac game.
+import { Edge } from './trailGraph.js';
 
 /** How near a trail the skier must be for the help, in meters. */
 const CAPTURE_METERS = 7;
@@ -27,9 +28,20 @@ export class TrailAssist {
     this.following = false;
     this.cell = Math.max(8, this.capture * 2);
     this.cells = new Map();
-    graph.edges.forEach((edge, e) => {
-      for (let i = 1; i < edge.points.length; i++) this.index(e, i, edge.points[i - 1], edge.points[i]);
-    });
+    /** The trails' stretches, and lines added later (addLine). */
+    this.lines = [];
+    graph.edges.forEach((edge) => this.addEdge(edge));
+  }
+
+  addEdge(edge) {
+    const e = this.lines.length;
+    this.lines.push(edge);
+    for (let i = 1; i < edge.points.length; i++) this.index(e, i, edge.points[i - 1], edge.points[i]);
+  }
+
+  /** A trail made during the race, such as one a gadget makes: [x0, y0, x1, y1, …] in map pixels. */
+  addLine(flat) {
+    if (flat.length >= 4) this.addEdge(new Edge(-1, -1, flat));
   }
 
   /** Puts a stretch of trail in the cells it passes, so the nearby ones are quick to find. */
@@ -71,7 +83,7 @@ export class TrailAssist {
     const limit = Math.cos((this.following ? KEEP_DEGREES : START_DEGREES) * DEG);
     let best = null;
     for (const [e, i] of this.nearby(at)) {
-      const edge = this.graph.edges[e];
+      const edge = this.lines[e];
       const a = edge.points[i - 1];
       const b = edge.points[i];
       const dx = b.x - a.x;

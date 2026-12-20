@@ -4,7 +4,8 @@
 //
 //   room.code, room.selfId, room.isHost, room.courseId, room.courseName, room.settings, room.players, room.self
 //   room.on('players' | 'start' | 'states' | 'closed' | 'event' | 'newGame' | 'course', callback) → stop listening
-//   room.start()          only the leader: starts the race for everyone
+//   room.start(info)      only the leader: starts the race for everyone ({ gadgetControls }, see protocol.js);
+//                         arrives as room.on('start', (countdown, info) => …)
 //   room.newGame()        only the leader: ends the race, everyone back to the waiting room
 //   room.setCourse(c, s)  only the leader: the course { id, name } and settings for the next race
 //   room.sendState(state) where this device's skier is
@@ -13,7 +14,7 @@
 //                         it arrives there as room.on('event', (fromId, event) => …)
 //   room.leave()
 import { Msg, PROTOCOL_VERSION, readMessage, cleanName, cleanPlayers, cleanState, cleanEvent,
-  cleanSettings, DEFAULT_SETTINGS } from './protocol.js';
+  cleanSettings, DEFAULT_SETTINGS, cleanStartInfo } from './protocol.js';
 import { ONLINE_RULES } from './rules.js';
 import { PLAYER_COLORS } from '../playerColors.js';
 import { STANDARD_PROFILE, profileToData, profileFromData } from '../profile.js';
@@ -187,11 +188,12 @@ export class HostRoom extends Room {
     if (clean) this.deliver(this.selfId, to, clean);
   }
 
-  start() {
+  start(info = {}) {
     if (this.started) return;
     this.started = true;
-    this.broadcast({ type: Msg.START, countdown: ONLINE_RULES.countdownSeconds });
-    this.emit('start', ONLINE_RULES.countdownSeconds);
+    const clean = cleanStartInfo(info);
+    this.broadcast({ type: Msg.START, countdown: ONLINE_RULES.countdownSeconds, ...clean });
+    this.emit('start', ONLINE_RULES.countdownSeconds, clean);
   }
 
   newGame() {
@@ -275,7 +277,8 @@ export class GuestRoom extends Room {
       case Msg.START:
         if (this.started) break;
         this.started = true;
-        this.emit('start', Number.isFinite(message.countdown) ? Math.min(10, Math.max(0, message.countdown)) : 3);
+        this.emit('start', Number.isFinite(message.countdown) ? Math.min(10, Math.max(0, message.countdown)) : 3,
+          cleanStartInfo(message));
         break;
       case Msg.STATES:
         this.states = {};

@@ -59,6 +59,8 @@ const TOAST_SECONDS = 3;
 const TAIL = [225, 30, 45];
 const NEXT = [230, 40, 40];
 const DONE = [20, 160, 70];
+/** Controls that give a gadget blink in this colour. */
+const GADGET = [245, 165, 0];
 const COURSE = 'rgb(177, 97, 254)';
 const rgba = (c, a) => `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
 
@@ -134,6 +136,8 @@ const OTHERS_ALPHA = 0.45;
  *   onPunch     called with the control's index when one is taken
  *   resultHint  the last line of the result box, for a managed race
  *   resultActions [{ label, action }] buttons in the result box, for a managed race
+ *   highlightControls a Set of control indexes that blink, such as those that give gadgets
+ *   trailOverride (at, trail) → the trail type to ski at, such as a trail made during the race
  */
 class Race {
   constructor(root, course, mode, ergBoost, onBack, options = {}) {
@@ -606,7 +610,8 @@ class Race {
     const seconds = realSeconds * this.tempo();
     this.lastFrame = t;
     const at = this.skier.position;
-    const trail = this.course.trailAt(at.x, at.y);
+    const found = this.course.trailAt(at.x, at.y);
+    const trail = this.options.trailOverride ? this.options.trailOverride(at, found) : found;
     let grade;
     if (this.player) grade = this.skiWithPad(at, trail, seconds, realSeconds);
     else if (this.erg) grade = this.skiWithErg(at, seconds, t);
@@ -842,6 +847,24 @@ class Race {
     this.effects.add(factor, seconds, name);
   }
 
+  /** As addSpeedEffect, but replaces the effect with the same key: for one kept up while something goes on. */
+  setSpeedEffect(key, factor, seconds) {
+    this.effects.set(key, factor, seconds);
+  }
+
+  /** A trail made during the race that the trail help follows too: [x0, y0, x1, y1, …] in map pixels. */
+  addAssistLine(flat) {
+    this.trailAssist?.addLine(flat);
+  }
+
+  /**
+   * Lines drawn on the map, under the course, such as those gadgets leave:
+   * [{ points: [{ x, y }], color: [r, g, b], meters: width, dashed }].
+   */
+  setMarks(marks) {
+    this.marks = marks;
+  }
+
   gradeAt(at, dirX, dirY) {
     if (this.course.elevation == null) return NaN;
     let dx = dirX;
@@ -950,6 +973,7 @@ class Race {
     } else {
       g.drawImage(this.course.map, 0, 0);
     }
+    if (this.marks) this.drawMarks(g);
     this.drawCourse(g);
     g.restore();
     if (this.layout.joinedLegs.size > 0) this.drawNumbers(g);
@@ -1068,6 +1092,22 @@ class Race {
     return [x, y, turn, zoom];
   }
 
+  drawMarks(g) {
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    for (const mark of this.marks) {
+      if (mark.points.length < 2) continue;
+      g.lineWidth = mark.meters / this.course.metersPerPixel;
+      g.strokeStyle = rgba(mark.color, 0.85);
+      g.setLineDash(mark.dashed ? [g.lineWidth * 2, g.lineWidth * 1.5] : []);
+      g.beginPath();
+      g.moveTo(mark.points[0].x, mark.points[0].y);
+      for (const p of mark.points.slice(1)) g.lineTo(p.x, p.y);
+      g.stroke();
+    }
+    g.setLineDash([]);
+  }
+
   drawCourse(g) {
     const { controls, finish, controlRadius, finishRadius, joinedLegs } = this.layout;
     const stops = [...controls, finish];
@@ -1096,6 +1136,14 @@ class Race {
     for (let i = 0; i < taken; i++) {
       const r = (i === controls.length ? finishRadius : controlRadius) + 3;
       circle(g, stops[i], r);
+    }
+    // Controls that give a gadget blink in gold until taken.
+    const highlight = this.options.highlightControls;
+    if (highlight?.size) {
+      const blink = 0.5 + 0.5 * Math.sin(now() * 6 * Math.PI);
+      g.lineWidth = 5;
+      g.strokeStyle = rgba(GADGET, (90 + 165 * blink) / 255);
+      for (const i of highlight) if (i >= taken && i < controls.length) circle(g, controls[i], controlRadius + 9);
     }
     if (!this.finished) {
       const p = stops[taken];

@@ -5,32 +5,46 @@ import { startOnlineRace } from '../race.js';
 import { leaderboard, showLeaderboard } from '../leaderboard.js';
 import { stateToSend } from './protocol.js';
 import { ONLINE_RULES } from './rules.js';
-import { randomGadget, gadgetById, leaderOf } from './gadgets.js';
+import { pickGadget, gadgetById, leaderOf, standings } from './gadgets.js';
+import { Marks } from './marks.js';
+import { gadgetListHtml } from './gadgetList.js';
+import { TrailType } from '../course.js';
 import { displayName } from '../skiers.js';
 import { escapeHtml } from '../format.js';
 
 const GO_SHOWN_SECONDS = 1.2;
 const NOTICE_SECONDS = 2.5;
+/** A gadget's line gets a new point every this many meters … */
+const MARK_STEP_METERS = 1.5;
+/** … and the new points go to the others this often. */
+const MARK_SEND_MS = 300;
 
 /**
  * @param app the element to fill
  * @param course the loaded course
  * @param room see room.js, with the race started or about to be
  * @param countdown seconds until the start
+ * @param info what the leader said at the start: { gadgetControls }
  * @param actions { leave() when the player leaves the room, newGame() for the leader's Nytt spel }
  * @returns a function that stops the race
  */
-export function startOnlineGame(app, course, room, countdown, actions) {
-  return new OnlineGame(app, course, room, countdown, actions).stop;
+export function startOnlineGame(app, course, room, countdown, info, actions) {
+  return new OnlineGame(app, course, room, countdown, info, actions).stop;
 }
 
 class OnlineGame {
-  constructor(app, course, room, countdown, actions) {
+  constructor(app, course, room, countdown, info, actions) {
     this.app = app;
+    this.course = course;
     this.room = room;
     this.actions = actions;
     this.controlCount = course.layout.controls.length;
     this.gadgets = room.settings.gadgets;
+    this.gadgetControls = new Set(this.gadgets ? info.gadgetControls : []);
+    this.marks = new Marks(course.metersPerPixel);
+    /** The lines this player is leaving now: { id, kind, until, points (not sent yet), last }. */
+    this.marking = [];
+    this.markCount = 0;
     this.states = {};
     this.shownBoard = '';
     this.stopped = false;
@@ -49,9 +63,14 @@ class OnlineGame {
           <button class="btn" data-watch="result">Mitt resultat</button>
         </div>
         ${this.gadgets ? `<div class="gadget-bar">
+          <div class="gadget-active hidden"></div>
           <button class="gadget-slot empty" aria-label="Pryl"><span></span></button>
           <button class="boost-button" aria-label="Boost"><span class="boost-charge"></span><b>BOOST</b></button>
         </div>` : ''}
+        <div class="online-gadget-list hidden"><div class="menu-card">
+          <h2>Prylar</h2>${gadgetListHtml()}
+          <button class="btn huge" data-action="close-list">Stäng</button>
+        </div></div>
         <div class="online-confirm hidden"><div class="menu-card">
           <h2>Nytt spel?</h2>
           <div>Alla har inte gått i mål. Vill du avbryta loppet för alla och starta ett nytt spel?</div>
@@ -68,7 +87,11 @@ class OnlineGame {
 
     const self = room.self;
     const menuItems = [{ label: 'Lämna rummet', action: () => this.leave() }];
+    if (this.gadgets) menuItems.unshift({ label: 'Prylar – vad de gör', action: () => this.listBox.classList.remove('hidden') });
     if (room.isHost) menuItems.unshift({ label: 'Nytt spel', action: () => this.askNewGame() });
+    this.listBox = find('.online-gadget-list');
+    this.listBox.addEventListener('pointerdown', (e) => e.stopPropagation());
+    find('[data-action=close-list]').addEventListener('click', () => this.listBox.classList.add('hidden'));
     this.race = startOnlineRace(find('.online-race'), course, {
       color: self.color,
       profile: self.profile,
@@ -76,6 +99,8 @@ class OnlineGame {
       resultHint: 'Väntar på de andra',
       resultActions: [{ label: 'Titta på de andra', action: () => this.startWatching() }],
       onPunch: (index) => this.punched(index),
+      highlightControls: this.gadgetControls,
+      trailOverride: (at, trail) => this.trailAt(at, trail),
     });
     this.race.waitAtStart();
 
@@ -264,6 +289,9 @@ class OnlineGame {
         this.boostCharge = Math.min(1, this.boostCharge + seconds / ONLINE_RULES.boostChargeSeconds);
       }
       this.showBoost(t);
+      this.updateMarking(t);
+      this.checkPoop();
+      this.showActive(t);
     }, 100);
     this.showGadget();
   }
@@ -282,13 +310,82 @@ class OnlineGame {
     this.boostButton.querySelector('.boost-charge').style.height = `${(boosting ? 1 : this.boostCharge) * 100}%`;
   }
 
-  /** A gadget at every few controls (not the finish), if the player has none. */
+  /** At a blinking control a gadget, if the player has none; which one depends on the place. */
   punched(index) {
-    if (!this.gadgets || this.gadget || index >= this.controlCount) return;
-    if ((index + 1) % ONLINE_RULES.gadgetEvery !== 0) return;
-    this.gadget = randomGadget();
+    if (!this.gadgets || this.gadget || !this.gadgetControls.has(index)) return;
+    const order = standings(this.room.players, (p) => this.stateOf(p));
+    const place = order.findIndex((p) => p.id === this.room.selfId) + 1 || order.length;
+    this.gadget = pickGadget(place, this.room.players.length);
+    if (!this.gadget) return;
     this.showGadget();
     this.notify(`Du fick: ${this.gadget.symbol} ${this.gadget.name}`);
+  }
+
+  // ------------------------------------------------------------ lines on the map (💩, Frans Wickbom …)
+
+  /** Starts leaving a line of this kind behind this player, for some seconds. */
+  startMarking(kind, seconds) {
+    this.marking.push({ id: `${this.room.selfId}-${++this.markCount}`, kind, until: performance.now() + seconds * 1000,
+      points: [], last: null, sentAt: 0 });
+  }
+
+  /** Every little while: new points on the lines being left, sent to the others now and then. */
+  updateMarking(t) {
+    const at = this.race.status().position;
+    const step = MARK_STEP_METERS / this.course.metersPerPixel;
+    for (const mark of this.marking) {
+      // Frans makes a trail only where there is none: off the trails. Back on one, the next bit is a new line.
+      const offTrail = this.course.trailAt(at.x, at.y) === TrailType.NONE;
+      if (mark.kind === 'track' && !offTrail) {
+        if (mark.last) {
+          this.sendMark(mark);
+          mark.last = null;
+          mark.id = `${this.room.selfId}-${++this.markCount}`;
+        }
+        continue;
+      }
+      if (!mark.last || Math.hypot(at.x - mark.last.x, at.y - mark.last.y) >= step) {
+        // A new line starts at the last point sent, so the bits join up.
+        if (mark.points.length === 0 && mark.last) mark.points.push(mark.last.x, mark.last.y);
+        mark.points.push(Math.round(at.x * 10) / 10, Math.round(at.y * 10) / 10);
+        mark.last = { x: at.x, y: at.y };
+      }
+      if (t - mark.sentAt >= MARK_SEND_MS || t >= mark.until) this.sendMark(mark);
+    }
+    this.marking = this.marking.filter((mark) => t < mark.until);
+  }
+
+  sendMark(mark) {
+    mark.sentAt = performance.now();
+    if (mark.points.length < 2) return;
+    const points = mark.points;
+    mark.points = [];
+    this.addMark(mark.id, mark.kind, this.room.selfId, points);
+    this.room.sendEvent('all', { type: 'mark', id: mark.id, kind: mark.kind, points });
+  }
+
+  addMark(id, kind, owner, points) {
+    this.marks.append(id, kind, owner, points);
+    if (kind === 'track') this.race.addAssistLine(points);
+    this.race.setMarks(this.marks.forDrawing());
+  }
+
+  /** On a trail someone made with Frans Wickbom, and while making one, it is as fast as a narrow trail. */
+  trailAt(at, trail) {
+    if (trail !== TrailType.NONE) return trail;
+    const making = this.marking.some((m) => m.kind === 'track');
+    return making || this.marks.isIn('track', at) ? TrailType.NARROW : trail;
+  }
+
+  /** In someone else's 💩: half the speed, kept for 3 seconds after coming out of it. */
+  checkPoop() {
+    if (this.race.status().finished) return;
+    const inIt = this.marks.isIn('poop', this.race.status().position, this.room.selfId);
+    if (inIt) {
+      if (!this.inPoop) this.notify('Usch! Du åkte i bajset 💩');
+      this.race.setSpeedEffect('poop', 0.5, 3);
+    }
+    this.inPoop = inIt;
   }
 
   useGadget() {
@@ -297,6 +394,15 @@ class OnlineGame {
     this.gadget = null;
     this.showGadget();
     gadget.use(this.gadgetApi());
+  }
+
+  /** What the player is doing with a gadget now, such as "💩 12 s". */
+  showActive(t) {
+    const box = this.app.querySelector('.gadget-active');
+    const symbols = { poop: '💩', track: '🚜' };
+    const text = this.marking.map((m) => `${symbols[m.kind] ?? ''} ${Math.ceil((m.until - t) / 1000)} s`).join('  ');
+    box.textContent = text;
+    box.classList.toggle('hidden', !text);
   }
 
   showGadget() {
@@ -309,6 +415,7 @@ class OnlineGame {
   gadgetApi() {
     return {
       addSpeedEffect: (factor, seconds, name) => this.race.addSpeedEffect(factor, seconds, name),
+      startMarking: (kind, seconds) => this.startMarking(kind, seconds),
       leaderOtherThanMe: () => leaderOf(this.room.players.filter((p) => p.id !== this.room.selfId), (p) => this.stateOf(p)),
       sendGadget: (gadgetId, playerId) => this.room.sendEvent(playerId, { type: 'gadget', gadget: gadgetId }),
       notify: (text) => this.notify(text),
@@ -316,7 +423,13 @@ class OnlineGame {
   }
 
   received(from, event) {
-    if (this.stopped || !this.gadgets || event.type !== 'gadget') return;
+    if (this.stopped || !this.gadgets) return;
+    if (event.type === 'mark') {
+      const points = Array.isArray(event.points) ? event.points.filter((n) => Number.isFinite(n)) : [];
+      this.addMark(`${from}:${String(event.id)}`, String(event.kind), from, points);
+      return;
+    }
+    if (event.type !== 'gadget') return;
     const gadget = gadgetById(event.gadget);
     if (!gadget?.hit || this.race.status().finished) return;
     const sender = this.room.players.find((p) => p.id === from);

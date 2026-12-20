@@ -1,34 +1,55 @@
-// The gadgets a player can get at controls when the race is played with gadgets. Each gadget is one entry:
+// The gadgets a player can get at the blinking controls when the race is played with gadgets. Each gadget is
+// one entry:
 //
-//   id      sent to the others, never shown
-//   symbol  shown in the gadget field
-//   name    shown to the players
-//   use(game)              what happens when the player uses it
-//   hit(game, fromName)    what happens on another player's device when it reaches them (for gadgets that
-//                          affect others; game.sendGadget(id, playerId) sends it there)
+//   id           sent to the others, never shown
+//   symbol       shown in the gadget field and the list
+//   name         shown to the players
+//   description  what it does, for the list of gadgets
+//   weight(place, players)  how likely it is to be the one given, for a player in this place (1 = in the
+//                lead); 0 = never. The chances are the weights against each other.
+//   use(game)    what happens when the player uses it
+//   hit(game, fromName)  for gadgets that reach other players: what happens on their device
 //
 // `game` is what the race offers the gadgets (see onlineGame.js):
 //   game.addSpeedEffect(factor, seconds, name)  makes this player faster or slower for a while
+//   game.startMarking(kind, seconds)            leaves a line on the map for everyone (kinds: see marks.js)
 //   game.leaderOtherThanMe()                    the id of the player in the lead, not counting this one
 //   game.sendGadget(gadgetId, playerId)          sends this gadget to another player ('all' = everyone else)
 //   game.notify(text)                           a short message on the screen
-//
-// These two are a start; more are added here.
 
 export const GADGETS = [
   {
-    id: 'turbo',
-    symbol: '⚡',
-    name: 'Turbo',
+    id: 'poop',
+    symbol: '💩',
+    name: 'Bajsa i spåret',
+    description: 'I 15 sekunder lämnar du ett brunt streck efter dig som alla ser. Den som åker in i det får '
+      + 'halva farten, och det sitter i 3 sekunder efter att man har kommit ur det. Strecket ligger kvar '
+      + 'resten av loppet.',
+    weight: () => 1,
     use(game) {
-      game.addSpeedEffect(1.6, 3, 'Turbo');
-      game.notify('Turbo!');
+      game.startMarking('poop', 15);
+      game.notify('Du bajsar i spåret i 15 sekunder!');
+    },
+  },
+  {
+    id: 'frans',
+    symbol: '🚜',
+    name: 'Frans Wickbom kör upp spår',
+    description: 'I 20 sekunder kör du upp ett nytt spår där du genar, och åker där lika fort som på smalt '
+      + 'spår. Spåret blir grönt streckat och alla kan åka på det resten av loppet.',
+    weight: () => 1,
+    use(game) {
+      game.startMarking('track', 20);
+      game.notify('Frans Wickbom kör upp spår i 20 sekunder!');
     },
   },
   {
     id: 'snowball',
     symbol: '❄️',
     name: 'Snöboll',
+    description: 'Kastas på den som leder, som får lite mer än halva farten i 3 sekunder. Den som själv leder '
+      + 'kan inte få snöbollen.',
+    weight: (place) => (place === 1 ? 0 : 1),
     use(game) {
       const target = game.leaderOtherThanMe();
       if (target) {
@@ -45,19 +66,51 @@ export const GADGETS = [
 
 export const gadgetById = (id) => GADGETS.find((g) => g.id === id);
 
-export function randomGadget() {
-  return GADGETS[Math.floor(Math.random() * GADGETS.length)];
+/**
+ * A gadget for a player in this place, by the gadgets' weights; null if none can be given.
+ * @param random a number from 0 up to 1 (for tests)
+ */
+export function pickGadget(place, players, random = Math.random()) {
+  const weighted = GADGETS.map((g) => ({ g, w: Math.max(0, g.weight(place, players)) })).filter((x) => x.w > 0);
+  const total = weighted.reduce((sum, x) => sum + x.w, 0);
+  let left = random * total;
+  for (const x of weighted) {
+    left -= x.w;
+    if (left < 0) return x.g;
+  }
+  return weighted.at(-1)?.g ?? null;
 }
 
-/** The player in the lead: most controls taken, and the earliest at the last of them. */
+/**
+ * The players in order, first the one in the lead: most controls taken, and the earliest at the last of them.
+ * @param stateOf the player's state, or nothing if not known
+ */
+export function standings(players, stateOf) {
+  const known = players.filter((p) => stateOf(p));
+  const key = (p) => {
+    const t = stateOf(p).punchTimes;
+    return [t.length, t.length ? t[t.length - 1] : 0];
+  };
+  return known.sort((a, b) => {
+    const [na, la] = key(a);
+    const [nb, lb] = key(b);
+    return nb - na || la - lb;
+  });
+}
+
+/** The player in the lead, or null. */
 export function leaderOf(players, stateOf) {
-  let best = null;
-  for (const p of players) {
-    const s = stateOf(p);
-    if (!s) continue;
-    const n = s.punchTimes.length;
-    const last = n ? s.punchTimes[n - 1] : 0;
-    if (!best || n > best.n || (n === best.n && last < best.last)) best = { id: p.id, n, last };
-  }
-  return best?.id ?? null;
+  return standings(players, stateOf)[0]?.id ?? null;
+}
+
+/**
+ * Which controls give a gadget: about every third, a bit at random, never two in a row and never the last two.
+ * @param count how many controls the course has (not counting the finish)
+ * @returns control indexes (0 = the first control)
+ */
+export function chooseGadgetControls(count, random = Math.random) {
+  const chosen = [];
+  const last = count - 3;
+  for (let i = 1 + Math.floor(random() * 2); i <= last; i += 2 + Math.floor(random() * 3)) chosen.push(i);
+  return chosen;
 }
