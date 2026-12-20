@@ -373,6 +373,12 @@ h1, h2, h3 { margin: 0; }
   position: absolute; right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top));
   width: 46px; height: 46px; padding: 0; font-size: 22px; z-index: 5; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
 }
+/* Full screen, a button of its own just left of the ☰ menu */
+.fullscreen-button {
+  position: absolute; right: calc(max(10px, env(safe-area-inset-right)) + 54px); top: max(10px, env(safe-area-inset-top));
+  width: 46px; height: 46px; padding: 0; z-index: 5; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  display: flex; align-items: center; justify-content: center;
+}
 .corner-menu {
   position: absolute; right: max(10px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 54px);
   z-index: 5; display: flex; flex-direction: column; gap: 6px; padding: 8px; min-width: 200px;
@@ -412,8 +418,10 @@ h1, h2, h3 { margin: 0; }
 .online-race { position: absolute; inset: 0; }
 .online-race .race { position: absolute; }
 .online-board {
-  position: absolute; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 4;
-  max-width: calc(100% - 140px); display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px;
+  /* In the middle of what is left of the top, beside the full screen and ☰ buttons */
+  position: absolute; top: max(10px, env(safe-area-inset-top)); z-index: 4;
+  left: max(10px, env(safe-area-inset-left)); right: calc(max(10px, env(safe-area-inset-right)) + 110px);
+  width: fit-content; margin-inline: auto; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px;
   background: rgba(255, 255, 255, 0.9); border-radius: var(--radius); padding: 6px 12px; font-size: 13px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); pointer-events: none;
 }
@@ -479,6 +487,8 @@ h1, h2, h3 { margin: 0; }
   position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); z-index: 5;
   display: flex; align-items: flex-end; gap: 12px;
 }
+/* KNUFFA right above BOOST */
+.boost-column { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .gadget-slot {
   width: 64px; height: 64px; border-radius: 16px; border: 2px solid var(--border); background: rgba(255, 255, 255, 0.92);
   font-size: 36px; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer;

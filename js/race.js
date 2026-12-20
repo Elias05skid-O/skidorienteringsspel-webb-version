@@ -173,6 +173,9 @@ class Race {
     this.waitingForStart = false;
     this.touch = !this.player && isTouchDevice();
     this.menuItems = this.cornerMenuItems();
+    // On a phone, a full screen button of its own just left of the ☰ menu; not when opened from the home
+    // screen, which fills the screen already.
+    this.fullscreenButton = Boolean(this.menuItems) && this.touch && !openedAsApp();
     this.tempoIndex = DEFAULT_TEMPO_INDEX;
     this.pressed = new Set();
     /** The touch stick, from -1 to 1 each way on the screen, or null when it is let go. */
@@ -231,6 +234,10 @@ class Race {
           </div>
           <div class="touch-controls"></div>
           <div class="result hidden"></div>
+          ${this.fullscreenButton ? `<button class="btn fullscreen-button" aria-label="Helskärm av/på">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>` : ''}
           ${this.menuItems ? `<button class="btn corner-button" aria-label="Meny">☰</button>
             <div class="corner-menu hidden">${this.menuItems.map((item, i) => `
               <button class="btn" data-menu="${i}">${escapeHtml(item.label)}</button>`).join('')}</div>` : ''}
@@ -249,6 +256,7 @@ class Race {
     this.zones = root.querySelector('.zones');
     this.touchControls = root.querySelector('.touch-controls');
     if (this.menuItems) this.bindCornerMenu();
+    if (this.fullscreenButton) this.bindFullscreenButton();
     if (player) {
       // The colour is set here and not in the HTML: the page's security rules forbid styles written there.
       this.root.querySelector('.player-bar').style.background = rgba(player.color, 1);
@@ -268,14 +276,20 @@ class Race {
       items = [{ label: 'Börja om', action: () => this.startOver() },
         { label: 'Välj en annan bana', action: () => this.back() }];
     }
-    // Phones that can (Android) go full screen at once; an iPhone cannot from Safari, so it is told how to put
-    // the game on the home screen, which opens it full screen. Already opened from there, nothing to do.
-    if (items && this.touch && !openedAsApp()) {
-      items = [...items, canFullscreen()
-        ? { label: 'Helskärm av/på', action: () => toggleFullscreen() }
-        : { label: 'Helskärm', action: () => this.showFullscreenHelp() }];
-    }
     return items;
+  }
+
+  /**
+   * Phones that can (Android) go full screen at once; an iPhone cannot from Safari, so it is told how to put
+   * the game on the home screen, which opens it full screen.
+   */
+  bindFullscreenButton() {
+    const button = this.root.querySelector('.fullscreen-button');
+    button.addEventListener('pointerdown', (e) => e.stopPropagation());
+    button.addEventListener('click', () => {
+      if (canFullscreen()) toggleFullscreen();
+      else this.showFullscreenHelp();
+    });
   }
 
   bindCornerMenu() {

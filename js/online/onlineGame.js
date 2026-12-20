@@ -72,9 +72,11 @@ class OnlineGame {
         </div>
         ${this.gadgets ? `<div class="gadget-bar">
           <div class="gadget-active hidden"></div>
-          <button class="push-button" aria-label="Knuffa"><span>🤜</span><b>KNUFFA</b></button>
           <button class="gadget-slot empty" aria-label="Pryl"><span></span></button>
-          <button class="boost-button" aria-label="Boost"><span class="boost-charge"></span><b>BOOST</b></button>
+          <div class="boost-column">
+            <button class="push-button" aria-label="Knuffa"><span>🤜</span><b>KNUFFA</b></button>
+            <button class="boost-button" aria-label="Boost"><span class="boost-charge"></span><b>BOOST</b></button>
+          </div>
         </div>` : ''}
         <div class="online-gadget-list hidden"><div class="menu-card">
           <h2>Prylar</h2>${gadgetListHtml()}

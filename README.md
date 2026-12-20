@@ -20,7 +20,7 @@ python3 -m http.server 8000
 - *Följ spåren* och *SkiErg*: tryck på vänster/höger del av skärmen för vänster/höger i nästa korsning, övre delen = rakt fram, nedre = vänd. Knappen *Åk/Stanna* ersätter mellanslag; i SkiErg-läget utan SkiErg är *Drag* ett drag.
 - Farten räknas ut automatiskt av underlag och lutning, som på datorn. Knappen *Fart −/+* (10–100 %, start 50 %) ändrar kraft och tempo på en gång: 10 % är kraft 10 % och tempo 2×, 100 % är kraft 100 % och tempo 16×. Nyp med två fingrar för att zooma.
 - Ingen meddelanderuta i mitten av skärmen: pilarna vid kanterna visar var man trycker.
-- Ingen rubrikrad: kartan tar hela skärmen. *Börja om*, *Välj en annan bana* och *Helskärm* ligger under ☰ uppe till höger. Safari på iPhone kan inte visa helskärm, så där förklarar *Helskärm* hur man lägger spelet på hemskärmen; öppnat därifrån fyller det hela skärmen (och menyvalet syns inte).
+- Ingen rubrikrad: kartan tar hela skärmen. *Börja om* och *Välj en annan bana* ligger under ☰ uppe till höger, och precis till vänster om den finns en egen helskärmsknapp. Safari på iPhone kan inte visa helskärm, så där förklarar knappen hur man lägger spelet på hemskärmen; öppnat därifrån fyller det hela skärmen (och knappen syns inte).
 
 Alla åker 13,3 % fortare än banans grundfarter (10 % och sedan 3 % till) (`SPEED_FACTOR` i `js/race.js`).
 
@@ -40,7 +40,7 @@ I banvalet väljer ledaren *Utan prylar* eller *Med prylar*. Med prylar finns en
 - 🛑 *Bromsslada* – 20 s med 10 % lägre fart, men spåret du åker i blir gult: för de andra är det som om spåret inte fanns (genfart).
 - ❄️ *Snöboll* – kastas på den som leder, som står still i 5 s; ledaren kan inte få den.
 
-🤜 *KNUFFA* (med prylar, på dator K) går bara när någon åker inom 10 m. Varje tryck har 15 % chans att knuffa omkull den närmaste, som ligger still 1–5 s och kan bryta staven (1 på 4, −7 % fart) eller skidan (1 på 10, −20 %); båda av ger halva farten, loppet ut. Den som ligger kan inte knuffas igen. Regler och siffror i `js/online/push.js`.
+🤜 *KNUFFA* (med prylar, ovanför BOOST; på dator K) går bara när någon åker inom 10 m. Varje tryck har 15 % chans att knuffa omkull den närmaste, som ligger still 1–5 s och kan bryta staven (1 på 4, −7 % fart) eller skidan (1 på 10, −20 %); båda av ger halva farten, loppet ut. Den som ligger kan inte knuffas igen. Regler och siffror i `js/online/push.js`.
 
 ✋ *SNO*: med trasig stav eller skida blir KNUFFA till SNO. Varje tryck nära någon har 10 % chans att sno det man saknar och den andra har helt; då blir den andra långsam i stället.
 
