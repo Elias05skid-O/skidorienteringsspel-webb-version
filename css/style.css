@@ -439,3 +439,59 @@ h1, h2, h3 { margin: 0; }
 .btn.skier.chosen { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.skier.chosen small { color: rgba(255, 255, 255, 0.9); }
 .remote .btn.huge[data-action=choose] { margin-top: 4px; }
+
+/* ---------------------------------------------------------------- rooms: gadgets, watching, new game */
+
+.gadget-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.gadget-choice .btn { height: auto; min-height: 64px; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 8px; }
+.gadget-choice .btn small { font-weight: 400; font-size: 12px; color: var(--muted); }
+.gadget-choice .btn.chosen { background: var(--accent); border-color: var(--accent); color: #fff; }
+.gadget-choice .btn.chosen small { color: rgba(255, 255, 255, 0.9); }
+.room-settings { font-size: 14px; margin-top: -4px; }
+
+.result-card .btn { margin-top: 14px; height: 48px; width: 100%; }
+
+.online-notice {
+  position: absolute; left: 50%; top: 36%; transform: translateX(-50%); z-index: 6; pointer-events: none;
+  background: rgba(20, 40, 70, 0.88); color: #fff; padding: 10px 18px; border-radius: var(--radius);
+  font-size: 18px; font-weight: 700; text-align: center; max-width: 90%;
+}
+.online-notice.hidden { display: none; }
+
+.watch-bar {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: max(14px, env(safe-area-inset-bottom)); z-index: 6;
+  display: flex; align-items: center; gap: 8px; background: var(--background); padding: 8px; border-radius: var(--radius);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25); max-width: calc(100% - 20px);
+}
+.watch-bar.hidden { display: none; }
+.watch-bar .btn { height: 44px; min-width: 44px; padding: 0 12px; }
+.watch-name { min-width: 110px; display: flex; flex-direction: column; align-items: center; line-height: 1.2; }
+.watch-name b { font-size: 17px; }
+.watch-name small { color: var(--muted); font-size: 12px; }
+.online-game.watching .touch-controls, .online-game.watching .gadget-bar { display: none; }
+
+.online-confirm { position: absolute; inset: 0; z-index: 7; background: rgba(10, 25, 45, 0.6); display: flex; align-items: center; justify-content: center; }
+.online-confirm.hidden { display: none; }
+.online-confirm .btn.huge { height: 54px; font-size: 17px; }
+
+.gadget-bar {
+  position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); z-index: 5;
+  display: flex; align-items: flex-end; gap: 12px;
+}
+.gadget-slot {
+  width: 64px; height: 64px; border-radius: 16px; border: 2px solid var(--border); background: rgba(255, 255, 255, 0.92);
+  font-size: 36px; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+}
+.gadget-slot:not(.empty) { border-color: rgb(230, 135, 20); animation: pulse 0.7s ease-in-out infinite alternate; }
+.gadget-slot.empty { opacity: 0.6; }
+.boost-button {
+  position: relative; overflow: hidden; width: 84px; height: 84px; border-radius: 50%; padding: 0; cursor: pointer;
+  border: 3px solid rgb(160, 120, 220); background: rgba(255, 255, 255, 0.92); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+}
+.boost-button .boost-charge { position: absolute; left: 0; right: 0; bottom: 0; background: rgb(200, 175, 240); }
+.boost-button b { position: relative; font-size: 15px; color: rgb(90, 40, 160); }
+.boost-button.ready { border-color: rgb(120, 40, 200); }
+.boost-button.ready .boost-charge { background: rgb(120, 40, 200); }
+.boost-button.ready b, .boost-button.on b { color: #fff; }
+.boost-button.on .boost-charge { background: rgb(120, 40, 200); animation: pulse 0.4s ease-in-out infinite alternate; }

@@ -13,8 +13,11 @@ let stopCurrent = null;
 const chosen = { category: null, year: null, event: null, className: null, courseId: null, boost: 0 };
 /** The game controllers that joined the last race with several players, so they join again. */
 let lastPads = [];
-/** Called with the chosen course's id when a course is chosen for a room (Spela flera på håll). */
-let onRoomCourse = null;
+/**
+ * The course list for a room (Spela flera på håll): onChosen(courseId, settings) when chosen, onBack, the
+ * button's text, and the settings last chosen (with or without gadgets).
+ */
+const roomChoice = { onChosen: null, onBack: null, buttonText: 'Skapa rum →', settings: { gadgets: false } };
 
 function show(html) {
   stopCurrent?.();
@@ -87,8 +90,8 @@ function showRemote(options = {}) {
   show('');
   showRemoteStart(app, {
     back: showMultiplayerChoice,
-    chooseCourse: (onChosen) => {
-      onRoomCourse = onChosen;
+    chooseCourse: (onChosen, { onBack, buttonText }) => {
+      Object.assign(roomChoice, { onChosen, onBack, buttonText });
       showCourses('room');
     },
     loadCourse,
@@ -140,7 +143,7 @@ async function showCourses(kind) {
       </div>
     </main>`);
   app.querySelector('[data-action=back]').addEventListener('click',
-    { solo: showPlayChoice, pads: showMultiplayerChoice, room: () => showRemote() }[kind] ?? showStart);
+    { solo: showPlayChoice, pads: showMultiplayerChoice, room: () => roomChoice.onBack() }[kind] ?? showStart);
   const lists = Object.fromEntries([...app.querySelectorAll('[data-list]')].map((el) => [el.dataset.list, el]));
   const startArea = app.querySelector('.start-area');
   if (skiErg) buildErgArea(startArea);
@@ -246,10 +249,23 @@ async function showCourses(kind) {
   }
 
   function buildRoomButton(area) {
-    area.innerHTML = `<button class="btn primary wide mode" data-start="room">
-      <b>Skapa rum →</b><small>fri åkning, alla med samma fart</small></button>`;
+    area.innerHTML = `
+      <div class="gadget-choice">
+        <button class="btn" data-gadgets="false"><b>Utan prylar</b><small>bara åkning</small></button>
+        <button class="btn" data-gadgets="true"><b>Med prylar</b><small>boost och prylar vid kontrollerna</small></button>
+      </div>
+      <button class="btn primary wide mode" data-start="room">
+        <b>${escapeHtml(roomChoice.buttonText)}</b><small>fri åkning, alla med samma fart</small></button>`;
+    const showSettings = () => area.querySelectorAll('[data-gadgets]').forEach((b) => {
+      b.classList.toggle('chosen', (b.dataset.gadgets === 'true') === roomChoice.settings.gadgets);
+    });
+    area.querySelectorAll('[data-gadgets]').forEach((b) => b.addEventListener('click', () => {
+      roomChoice.settings = { gadgets: b.dataset.gadgets === 'true' };
+      showSettings();
+    }));
+    showSettings();
     area.querySelector('[data-start]').addEventListener('click', () => {
-      if (chosen.courseId) onRoomCourse?.(chosen.courseId);
+      if (chosen.courseId) roomChoice.onChosen?.(chosen.courseId, { ...roomChoice.settings });
     });
   }
 

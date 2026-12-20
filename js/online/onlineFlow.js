@@ -13,7 +13,8 @@ const NAME_KEY = 'skidorientering-namn';
 /**
  * @typedef Nav what the page around gives
  * @property back            goes back to the screen before
- * @property chooseCourse    shows the course list; calls its argument with the chosen course's id
+ * @property chooseCourse    shows the course list for a room: chooseCourse(onChosen(courseId, settings),
+ *                           { onBack, buttonText }); settings see DEFAULT_SETTINGS in protocol.js
  * @property loadCourse      loads a course by id (a promise)
  * @property setStop         gives the function that stops the screen shown now
  */
@@ -68,7 +69,8 @@ export function showRemoteStart(app, nav, options = {}) {
   app.querySelector('[data-action=back]').addEventListener('click', nav.back);
   app.querySelector('[data-action=create]').addEventListener('click', () => {
     const me = name();
-    if (me) nav.chooseCourse((courseId) => createRoom(app, nav, me, courseId));
+    if (me) nav.chooseCourse((courseId, settings) => createRoom(app, nav, me, courseId, settings),
+      { onBack: () => showRemoteStart(app, nav), buttonText: 'Skapa rum →' });
   });
   const join = () => {
     const me = name();
@@ -91,12 +93,12 @@ function showWaiting(app, text) {
   app.innerHTML = `<main class="loading"><div>${escapeHtml(text)}</div><div class="spinner"></div></main>`;
 }
 
-async function createRoom(app, nav, name, courseId) {
+async function createRoom(app, nav, name, courseId, settings) {
   showWaiting(app, 'Skapar rummet …');
   try {
     const course = await nav.loadCourse(courseId);
     const room = await HostRoom.create(chooseTransport(), { name, profile: STANDARD_PROFILE },
-      { id: courseId, name: course.name });
+      { id: courseId, name: course.name }, settings);
     showRoom(app, nav, room, Promise.resolve(course));
   } catch (e) {
     showRemoteStart(app, nav, { message: e.message || 'Kunde inte skapa rummet.' });
@@ -118,36 +120,68 @@ async function joinRoom(app, nav, name, code) {
 
 /**
  * The waiting room: the code, who is in, Välj spelare, and for the leader the start button. When the leader
- * starts, the race starts on every device, whatever screen of the waiting room is shown there.
+ * starts, the race starts on every device, whatever screen of the waiting room is shown there. After a race
+ * the leader's Nytt spel takes the leader to the course list and the others back here.
  */
-function showRoom(app, nav, room, coursePromise) {
+function showRoom(app, nav, room, firstCourse) {
   let active = true;
   let view = 'room';
+  let coursePromise = firstCourse;
+  let choosingCourse = false;
+  let stopGame = null;
+  const unlisten = [];
   const link = `${location.origin}${location.pathname}?rum=${room.code}`;
 
-  const leave = () => {
+  const end = () => {
     active = false;
+    stopGame?.();
+    stopGame = null;
+    unlisten.forEach((stop) => stop());
+  };
+  const leave = () => {
+    end();
     room.leave();
     showRemoteStart(app, nav);
   };
-  nav.setStop(() => {
+  /** Leaving the page's screens some other way also leaves the room. */
+  const leaveOnStop = () => nav.setStop(() => {
     if (active) {
-      active = false;
+      end();
       room.leave();
     }
   });
-  room.on('players', () => {
+  leaveOnStop();
+
+  unlisten.push(room.on('players', () => {
     if (!active) return;
     if (view === 'room') showPlayers();
-    else markChosen();
-  });
-  room.on('closed', (reason) => {
+    else if (view === 'skiers') markChosen();
+  }));
+  unlisten.push(room.on('closed', (reason) => {
     if (!active) return;
-    active = false;
+    end();
     showRemoteStart(app, nav, { message: reason });
-  });
-  room.on('start', async (countdown) => {
-    if (!active) return;
+  }));
+  unlisten.push(room.on('start', (countdown) => {
+    if (active) startGame(countdown);
+  }));
+  // The others: the leader ended the race and is choosing a course; then the course is chosen.
+  unlisten.push(room.on('newGame', () => {
+    if (!active || room.isHost) return;
+    stopGame?.();
+    stopGame = null;
+    choosingCourse = true;
+    showRoomView();
+  }));
+  unlisten.push(room.on('course', () => {
+    if (!active || room.isHost) return;
+    choosingCourse = false;
+    coursePromise = nav.loadCourse(room.courseId);
+    coursePromise.catch(() => {});
+    if (view === 'room') showRoomView();
+  }));
+
+  async function startGame(countdown) {
     view = 'race';
     const startAt = performance.now() + countdown * 1000;
     let course;
@@ -157,22 +191,38 @@ function showRoom(app, nav, room, coursePromise) {
       leave();
       return;
     }
-    if (!active) return;
+    if (!active || view !== 'race') return;
     // The start is at the same moment for everyone, also if the map took a while to load here.
     const left = Math.max(0, (startAt - performance.now()) / 1000);
-    const stopGame = startOnlineGame(app, course, room, left, () => {
-      active = false;
-      showRemoteStart(app, nav);
-    });
-    nav.setStop(() => {
-      stopGame();
-      if (active) {
-        active = false;
-        room.leave();
+    stopGame = startOnlineGame(app, course, room, left, { leave, newGame: () => newGame() });
+  }
+
+  /** The leader's Nytt spel: everyone back to the waiting room, the leader to the course list. */
+  function newGame() {
+    stopGame = null;
+    room.newGame();
+    view = 'courses';
+    // The course list is shown by the page around: going there must not leave the room.
+    nav.setStop(() => {});
+    nav.chooseCourse(async (courseId, settings) => {
+      showWaiting(app, 'Läser in banan …');
+      leaveOnStop();
+      try {
+        const course = await nav.loadCourse(courseId);
+        coursePromise = Promise.resolve(course);
+        room.setCourse({ id: courseId, name: course.name }, settings);
+      } catch (e) {
+        // The course could not be loaded: keep the one before.
       }
+      if (active) showRoomView();
+    }, {
+      onBack: () => {
+        leaveOnStop();
+        showRoomView();
+      },
+      buttonText: 'Välj banan →',
     });
-    room.on('closed', () => stopGame());
-  });
+  }
 
   function showRoomView() {
     view = 'room';
@@ -182,7 +232,9 @@ function showRoom(app, nav, room, coursePromise) {
           <div class="muted">Rumskod</div>
           <div class="room-code">${escapeHtml(room.code)}</div>
           <button class="btn share" data-action="share">Dela länk till rummet</button>
-          <div class="room-course"><span class="muted">Bana:</span> ${escapeHtml(room.courseName)}</div>
+          <div class="room-course">${choosingCourse ? '<span class="muted">Ledaren väljer en ny bana …</span>'
+    : `<span class="muted">Bana:</span> ${escapeHtml(room.courseName)}`}</div>
+          <div class="muted room-settings">${room.settings.gadgets ? 'Med prylar och boost' : 'Utan prylar'}</div>
           <ul class="room-players"></ul>
           <div class="muted room-status"></div>
           <button class="btn huge" data-action="choose">Välj spelare</button>
@@ -210,7 +262,7 @@ function showRoom(app, nav, room, coursePromise) {
     status.textContent = room.isHost
       ? (room.players.length === 1 ? 'Ge koden till de andra så de kan gå med. Du kan också starta själv.'
         : `${room.players.length} spelare i rummet.`)
-      : 'Väntar på att ledaren startar loppet …';
+      : choosingCourse ? 'Väntar på att ledaren väljer bana …' : 'Väntar på att ledaren startar loppet …';
   }
 
   /** Välj spelare: the skiers to choose between, and none (the standard skier, with your own name). */

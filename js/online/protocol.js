@@ -2,11 +2,13 @@
 // only talk to it, and it passes on what everyone needs.
 //
 //   guest → host   HELLO   { version, name, profile }          asks to join
-//   host → guest   WELCOME { you, code, courseId, courseName, players }
+//   host → guest   WELCOME { you, code, courseId, courseName, settings, players }
 //   host → guest   REFUSED { reason }                           and the connection is closed
 //   host → all     PLAYERS { players }                          someone joined or left
 //   guest → host   PROFILE { profile }                          the guest chose a skier (Välj spelare)
 //   host → all     START   { countdown }                        the race starts in countdown seconds
+//   host → all     NEW_GAME {}                                  back to the waiting room; the leader chooses a course
+//   host → all     COURSE  { courseId, courseName, settings }   the course and settings for the next race
 //   guest → host   STATE   { state }                            where the guest's skier is
 //   host → all     STATES  { states: { playerId: state } }      where everyone is
 //   guest → host   EVENT   { to, event }                        something for another player, such as a gadget
@@ -17,12 +19,20 @@
 import { profileFromData } from '../profile.js';
 
 /** Raised when the messages change so that older versions of the page cannot play with newer ones. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 export const Msg = Object.freeze({
   HELLO: 'hello', WELCOME: 'welcome', REFUSED: 'refused', PLAYERS: 'players', START: 'start',
   STATE: 'state', STATES: 'states', CLOSED: 'closed', PROFILE: 'profile', EVENT: 'event',
+  NEW_GAME: 'new-game', COURSE: 'course',
 });
+
+/** How the leader set up the race: { gadgets: true or false }. */
+export const DEFAULT_SETTINGS = Object.freeze({ gadgets: false });
+
+export function cleanSettings(data) {
+  return { gadgets: isObject(data) && data.gadgets === true };
+}
 
 /** The most an event (see EVENT) may be, as JSON. */
 const MAX_EVENT_LENGTH = 2000;

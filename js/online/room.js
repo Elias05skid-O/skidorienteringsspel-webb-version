@@ -2,15 +2,18 @@
 // others join with the code. HostRoom (on the leader's device) and GuestRoom (on the others) look the same to
 // the screens:
 //
-//   room.code, room.selfId, room.isHost, room.courseId, room.courseName, room.players, room.self
-//   room.on('players' | 'start' | 'states' | 'closed' | 'event', callback)
+//   room.code, room.selfId, room.isHost, room.courseId, room.courseName, room.settings, room.players, room.self
+//   room.on('players' | 'start' | 'states' | 'closed' | 'event' | 'newGame' | 'course', callback) → stop listening
 //   room.start()          only the leader: starts the race for everyone
+//   room.newGame()        only the leader: ends the race, everyone back to the waiting room
+//   room.setCourse(c, s)  only the leader: the course { id, name } and settings for the next race
 //   room.sendState(state) where this device's skier is
 //   room.chooseProfile(p) the skier this player plays (Välj spelare); STANDARD_PROFILE for none
 //   room.sendEvent(to, e) something for another player (to: an id or 'all'), such as a gadget;
 //                         it arrives there as room.on('event', (fromId, event) => …)
 //   room.leave()
-import { Msg, PROTOCOL_VERSION, readMessage, cleanName, cleanPlayers, cleanState, cleanEvent } from './protocol.js';
+import { Msg, PROTOCOL_VERSION, readMessage, cleanName, cleanPlayers, cleanState, cleanEvent,
+  cleanSettings, DEFAULT_SETTINGS } from './protocol.js';
 import { ONLINE_RULES } from './rules.js';
 import { PLAYER_COLORS } from '../playerColors.js';
 import { STANDARD_PROFILE, profileToData, profileFromData } from '../profile.js';
@@ -43,13 +46,18 @@ class Room {
     this.started = false;
   }
 
+  /** Listens to an event; returns a function that stops listening. */
   on(event, callback) {
     if (!this.listeners.has(event)) this.listeners.set(event, []);
     this.listeners.get(event).push(callback);
+    return () => {
+      const list = this.listeners.get(event);
+      if (list.includes(callback)) list.splice(list.indexOf(callback), 1);
+    };
   }
 
   emit(event, ...args) {
-    for (const callback of this.listeners.get(event) ?? []) callback(...args);
+    for (const callback of [...(this.listeners.get(event) ?? [])]) callback(...args);
   }
 
   /** This device's player. */
@@ -64,19 +72,20 @@ export class HostRoom extends Room {
    * @param transport see net/transport.js
    * @param me { name, profile }
    * @param course { id, name }
+   * @param settings see DEFAULT_SETTINGS
    */
-  static async create(transport, me, course) {
+  static async create(transport, me, course, settings = DEFAULT_SETTINGS) {
     for (let i = 0; ; i++) {
       const code = newRoomCode();
       try {
-        return new HostRoom(await transport.host(code), code, me, course);
+        return new HostRoom(await transport.host(code), code, me, course, settings);
       } catch (e) {
         if (!(e instanceof NetError && e.kind === 'taken') || i + 1 >= CODE_TRIES) throw e;
       }
     }
   }
 
-  constructor(endpoint, code, me, course) {
+  constructor(endpoint, code, me, course, settings) {
     super();
     this.endpoint = endpoint;
     this.code = code;
@@ -84,6 +93,7 @@ export class HostRoom extends Room {
     this.selfId = 'host';
     this.courseId = course.id;
     this.courseName = course.name;
+    this.settings = cleanSettings(settings);
     this.connections = new Map();
     this.nextId = 1;
     this.players = [{ id: 'host', name: cleanName(me.name), color: PLAYER_COLORS[0], profile: me.profile ?? STANDARD_PROFILE }];
@@ -127,7 +137,7 @@ export class HostRoom extends Room {
     this.players.push({ id, name: cleanName(hello.name), color, profile: profileFromData(hello.profile) });
     this.connections.set(id, conn);
     conn.send({ type: Msg.WELCOME, you: id, code: this.code, courseId: this.courseId, courseName: this.courseName,
-      players: this.playersToSend() });
+      settings: this.settings, players: this.playersToSend() });
     this.playersChanged();
     return id;
   }
@@ -184,6 +194,21 @@ export class HostRoom extends Room {
     this.emit('start', ONLINE_RULES.countdownSeconds);
   }
 
+  newGame() {
+    this.started = false;
+    this.states = {};
+    this.broadcast({ type: Msg.NEW_GAME });
+    this.emit('newGame');
+  }
+
+  setCourse(course, settings) {
+    this.courseId = course.id;
+    this.courseName = course.name;
+    this.settings = cleanSettings(settings);
+    this.broadcast({ type: Msg.COURSE, courseId: this.courseId, courseName: this.courseName, settings: this.settings });
+    this.emit('course');
+  }
+
   /** The leader's own state; everyone's states go out with it. */
   sendState(state) {
     this.states.host = state;
@@ -235,6 +260,7 @@ export class GuestRoom extends Room {
     this.code = String(welcome.code);
     this.courseId = String(welcome.courseId);
     this.courseName = String(welcome.courseName ?? '');
+    this.settings = cleanSettings(welcome.settings);
     this.players = cleanPlayers(welcome.players);
     conn.onMessage((data) => this.receive(readMessage(data)));
     conn.onClose(() => this.close('Tappade kontakten med ledaren.'));
@@ -263,6 +289,17 @@ export class GuestRoom extends Room {
         break;
       case Msg.CLOSED:
         this.close(String(message.reason ?? 'Rummet stängdes.'));
+        break;
+      case Msg.NEW_GAME:
+        this.started = false;
+        this.states = {};
+        this.emit('newGame');
+        break;
+      case Msg.COURSE:
+        this.courseId = String(message.courseId);
+        this.courseName = String(message.courseName ?? '');
+        this.settings = cleanSettings(message.settings);
+        this.emit('course');
         break;
       case Msg.EVENT: {
         const event = cleanEvent(message.event);

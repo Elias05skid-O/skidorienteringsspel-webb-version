@@ -132,6 +132,7 @@ const OTHERS_ALPHA = 0.45;
  *   profile     what the skier is good at (see profile.js)
  *   onPunch     called with the control's index when one is taken
  *   resultHint  the last line of the result box, for a managed race
+ *   resultActions [{ label, action }] buttons in the result box, for a managed race
  */
 class Race {
   constructor(root, course, mode, ergBoost, onBack, options = {}) {
@@ -610,7 +611,7 @@ class Race {
     if (this.started && !this.finished) {
       const before = this.progress.punchTimes.length;
       this.progress.update(at, this.skier.position, this.skier.raceSeconds);
-      this.effects.update(seconds);
+      this.effects.update(realSeconds);
       const after = this.progress.punchTimes.length;
       for (let i = before; i < after; i++) this.options.onPunch?.(i);
     }
@@ -687,6 +688,16 @@ class Race {
       position: this.skier.position, heading: this.skier.heading, punchTimes: this.progress.punchTimes,
       raceSeconds: this.skier.raceSeconds, finished: this.finished,
     };
+  }
+
+  /** Lets the camera follow a point on the map, such as another player after the finish; null for the skier. */
+  watch(position) {
+    this.watched = position;
+  }
+
+  /** Hides the result box, to look at the map after the finish; showResult() shows it again. */
+  hideResult() {
+    this.resultBox.classList.add('hidden');
   }
 
   /** The other players, drawn as see-through arrows: [{ position, heading, color, label }]. */
@@ -807,9 +818,9 @@ class Race {
   }
 
   /**
-   * Makes the skier faster or slower for a while, as a gadget will.
+   * Makes the skier faster or slower for a while, as a boost or a gadget.
    * @param factor such as 1.3 for 30 % faster
-   * @param seconds how long, in race seconds
+   * @param seconds how long, in real seconds (not sped up by the tempo)
    * @param name what it is
    */
   addSpeedEffect(factor, seconds, name = '') {
@@ -979,6 +990,8 @@ class Race {
 
   /** The middle of the current leg, turned so the leg points up and zoomed to fit, as in RaceView.java. */
   cameraTarget() {
+    // Watching someone else: the camera follows them, as turned and zoomed as it is.
+    if (this.watched) return [this.watched.x, this.watched.y, this.cameraTurn, this.cameraZoom];
     const skier = this.skier.position;
     const { controls, finish, controlRadius } = this.layout;
     const W = this.width;
@@ -1287,7 +1300,12 @@ class Race {
           <div class="result-title">Mål!</div>
           <div class="result-time">${formatTime(time)}</div>
           <div>${escapeHtml(this.options.resultHint ?? '')}</div>
+          ${(this.options.resultActions ?? []).map((a, i) => `<button class="btn primary" data-action-index="${i}">${escapeHtml(a.label)}</button>`).join('')}
         </div>`;
+      this.resultBox.querySelectorAll('[data-action-index]').forEach((b) => {
+        b.addEventListener('pointerdown', (e) => e.stopPropagation());
+        b.addEventListener('click', () => this.options.resultActions[Number(b.dataset.actionIndex)].action());
+      });
       this.resultBox.classList.remove('hidden');
       return;
     }
