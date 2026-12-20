@@ -7,7 +7,7 @@ const CAPTURE_METERS = 7;
 /** Steering at most this far from the trail's direction starts following it, in degrees … */
 const START_DEGREES = 40;
 /** … and while following, this far keeps following (so a slight wobble does not drop the trail). */
-const KEEP_DEGREES = 50;
+const KEEP_DEGREES = 60;
 /** How far ahead along the trail the direction aims, in meters: smooths the bends. */
 const AHEAD_METERS = 6;
 /** How strongly the skier is pulled in towards the middle of the trail. */
