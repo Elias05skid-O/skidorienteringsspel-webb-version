@@ -1240,6 +1240,8 @@ class Race {
    */
   mapPart() {
     const exchanges = this.layout.mapExchanges;
+    // A course made up by the game (Dagens bana): no course on the map, the whole course is drawn.
+    if (this.layout.drawn) return { from: -1, to: this.layout.controls.length };
     if (!exchanges?.length) return null;
     const taken = this.progress.punchTimes.length;
     let from = -1;

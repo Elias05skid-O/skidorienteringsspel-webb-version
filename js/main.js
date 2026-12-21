@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS } from './online/protocol.js';
 import { GAME_SPEEDS } from './gameSpeed.js';
 import { MAX_PADS } from './gamepads.js';
 import { loadCatalog, loadCourse } from './course.js';
+import { generatedId, generatedTitle, baseCourseOf, drawPreview } from './dailyCourse.js';
 import { startRace, SkiingMode, isTouchDevice } from './race.js';
 import { showLobby, startMultiplayer } from './multiplayer.js';
 import { mirrorCourse } from './mirror.js';
@@ -14,7 +15,7 @@ const app = document.getElementById('app');
 let stopCurrent = null;
 
 /** What the player chose last, kept while moving between the screens. */
-const chosen = { category: null, year: null, event: null, className: null, courseId: null, boost: 0 };
+const chosen = { category: null, year: null, event: null, className: null, courseId: null, boost: 0, made: null };
 /** The game controllers that joined the last race with several players, so they join again. */
 let lastPads = [];
 /** The settings last chosen for several players with controllers (gadgets, game speed, mirrored map). */
@@ -131,8 +132,8 @@ async function showCourses(kind) {
             : 'Välj tävlingstyp, år, tävling, klass och bana. Kartan visas bredvid.'}</div>
         </div>
         <div class="select-actions">
-          <button class="btn" data-action="daily" title="En bana på måfå som byts varje dag – samma för alla">📅 Dagens bana</button>
-          <button class="btn" data-action="weekly" title="En bana på måfå som byts varje måndag – samma för alla">🗓️ Veckans bana</button>
+          <button class="btn" data-action="daily" title="En ny bana som spelet lägger på en av kartorna – ny varje dag, samma för alla">📅 Dagens bana</button>
+          <button class="btn" data-action="weekly" title="En ny bana som spelet lägger på en av kartorna – ny varje måndag, samma för alla">🗓️ Veckans bana</button>
           <button class="btn" data-action="random" title="Väljer en bana på måfå bland alla">🎲 Slumpa bana</button>
           <button class="btn" data-action="back">← Tillbaka</button>
         </div>
@@ -170,14 +171,19 @@ async function showCourses(kind) {
   const choose = (pick) => {
     if (!pick) return;
     Object.assign(chosen, { category: pick.category.key, year: pick.year.year, event: pick.event.title,
-      className: pick.cls.name, courseId: pick.course.id });
+      className: pick.cls.name, courseId: pick.course.id, made: null });
+    render();
+  };
+  // Dagens bana / Veckans bana: a course the game lays on one of the maps; shown instead of the lists' course.
+  const chooseMade = (period) => {
+    chosen.made = generatedId(period);
     render();
   };
   app.querySelector('[data-action=random]').addEventListener('click', () => {
     choose(allCourses[Math.floor(Math.random() * allCourses.length)]);
   });
-  app.querySelector('[data-action=daily]').addEventListener('click', () => choose(courseOfThe('day', allCourses)));
-  app.querySelector('[data-action=weekly]').addEventListener('click', () => choose(courseOfThe('week', allCourses)));
+  app.querySelector('[data-action=daily]').addEventListener('click', () => chooseMade('day'));
+  app.querySelector('[data-action=weekly]').addEventListener('click', () => chooseMade('week'));
   const findCourse = () => {
     const category = categories.find((c) => c.key === chosen.category);
     const year = category?.years.find((y) => y.year === chosen.year);
@@ -239,6 +245,15 @@ async function showCourses(kind) {
           render();
         }, true)));
 
+    lists.category.parentElement.querySelectorAll('[data-list] button').forEach((b) => {
+      b.addEventListener('click', () => { chosen.made = null; }, { capture: true });
+    });
+    if (chosen.made) lists.course.querySelectorAll('.selected').forEach((b) => b.classList.remove('selected'));
+    if (chosen.made) {
+      showMade(chosen.made);
+      return;
+    }
+    app.querySelector('.preview canvas')?.remove();
     app.querySelector('.preview-title').textContent = course ? course.name : 'Ingen bana vald';
     app.querySelector('.preview-subtitle').textContent = course ? `${category.name} · ${course.date}` : '';
     const img = app.querySelector('.preview img');
@@ -254,6 +269,32 @@ async function showCourses(kind) {
     startArea.querySelectorAll('[data-start]').forEach((b) => { b.disabled = !course; });
   }
 
+  /** Dagens bana / Veckans bana in the preview: its map and course once they are made. */
+  function showMade(id) {
+    app.querySelector('.preview-title').textContent = generatedTitle(id);
+    const subtitle = app.querySelector('.preview-subtitle');
+    subtitle.textContent = 'Spelet lägger banan …';
+    const img = app.querySelector('.preview img');
+    img.hidden = true;
+    let canvas = app.querySelector('.preview canvas');
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      canvas.className = 'made-preview';
+      img.after(canvas);
+    }
+    canvas.hidden = true;
+    startArea.querySelectorAll('[data-start]').forEach((b) => { b.disabled = true; });
+    Promise.all([baseCourseOf(id), loadCourse(id)]).then(([base, course]) => {
+      if (chosen.made !== id) return;
+      subtitle.textContent = `Ny bana på kartan från ${base.name} · ${course.layout.controls.length} kontroller`;
+      drawPreview(course, canvas);
+      canvas.hidden = false;
+      startArea.querySelectorAll('[data-start]').forEach((b) => { b.disabled = false; });
+    }).catch((e) => {
+      if (chosen.made === id) subtitle.textContent = `Kunde inte lägga banan: ${e.message}`;
+    });
+  }
+
   function buildModeButtons(area) {
     area.innerHTML = Object.values(SkiingMode).map((m, i) => `
       <button class="btn ${i === 0 ? 'primary' : ''} mode" data-start="${m.key}">
@@ -261,7 +302,7 @@ async function showCourses(kind) {
       </button>`).join('');
     area.classList.add('modes');
     area.querySelectorAll('[data-start]').forEach((button) => button.addEventListener('click', () => {
-      if (chosen.courseId) play(chosen.courseId, SkiingMode[button.dataset.start], null, () => showCourses('solo'));
+      if (chosen.made ?? chosen.courseId) play(chosen.made ?? chosen.courseId, SkiingMode[button.dataset.start], null, () => showCourses('solo'));
     }));
   }
 
@@ -271,7 +312,7 @@ async function showCourses(kind) {
       <b>Anslut kontroller →</b><small>fri åkning, 1–${MAX_PADS} Xbox-kontroller</small></button>`;
     bindSettings(area, () => padSettings, (settings) => { padSettings = settings; });
     area.querySelector('[data-start]').addEventListener('click', () => {
-      if (chosen.courseId) playTogether(chosen.courseId, { ...padSettings });
+      if (chosen.made ?? chosen.courseId) playTogether(chosen.made ?? chosen.courseId, { ...padSettings });
     });
   }
 
@@ -314,7 +355,7 @@ async function showCourses(kind) {
         <b>${escapeHtml(roomChoice.buttonText)}</b><small>fri åkning, alla med samma fart</small></button>`;
     bindSettings(area, () => roomChoice.settings, (settings) => { roomChoice.settings = settings; });
     area.querySelector('[data-start]').addEventListener('click', () => {
-      if (chosen.courseId) roomChoice.onChosen?.(chosen.courseId, { ...roomChoice.settings });
+      if (chosen.made ?? chosen.courseId) roomChoice.onChosen?.(chosen.made ?? chosen.courseId, { ...roomChoice.settings });
     });
   }
 
@@ -375,46 +416,11 @@ async function showCourses(kind) {
     stopCurrent = unsubscribe;
     refresh();
     start.addEventListener('click', () => {
-      if (chosen.courseId) play(chosen.courseId, SkiingMode.TRAILS, chosen.boost, () => showCourses('skierg'));
+      if (chosen.made ?? chosen.courseId) play(chosen.made ?? chosen.courseId, SkiingMode.TRAILS, chosen.boost, () => showCourses('skierg'));
     });
   }
 
   render();
-}
-
-/**
- * Dagens bana / Veckans bana: a course on chance, the same for everyone on the same day or week (Monday to
- * Sunday), as long as they have the same courses. The courses are shuffled by the day or week number, so the
- * course changes every time and all of them come before one comes again.
- */
-function courseOfThe(period, courses) {
-  if (courses.length === 0) return null;
-  const sorted = [...courses].sort((a, b) => (a.course.id < b.course.id ? -1 : 1));
-  const now = new Date();
-  const day = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
-  // Day 0 (1 Jan 1970) was a Thursday: +3 makes the weeks start on Mondays.
-  const number = period === 'week' ? Math.floor((day + 3) / 7) : day;
-  const round = Math.floor(number / sorted.length);
-  const order = shuffled(sorted.length, round * 7919 + (period === 'week' ? 104729 : 1));
-  return sorted[order[number % sorted.length]];
-}
-
-/** The numbers 0 … n-1 in an order given by the seed. */
-function shuffled(n, seed) {
-  let state = seed >>> 0;
-  const next = () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  const order = Array.from({ length: n }, (_, i) => i);
-  for (let i = n - 1; i > 0; i--) {
-    const j = Math.floor(next() * (i + 1));
-    [order[i], order[j]] = [order[j], order[i]];
-  }
-  return order;
 }
 
 /** A game speed in words, as on its button. */

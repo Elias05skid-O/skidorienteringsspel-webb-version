@@ -24,7 +24,7 @@ python3 -m http.server 8000
 
 Alla åker ungefär 19 % fortare än banans grundfarter (10 %, 3 % och 5 % till; `SPEED_FACTOR` i `js/race.js`). Lutningen räknas på alla underlag, även när man genar: uppför 12 % går ungefär hälften så fort som på plant, nedför 12 % ungefär 1,5 gånger så fort.
 
-I banvalet slumpar *🎲 Slumpa bana* fram en bana bland alla. *📅 Dagens bana* och *🗓️ Veckans bana* väljer också en bana på måfå, men samma för alla och bara ny varje dag respektive varje måndag (`courseOfThe` i `js/main.js`).
+I banvalet slumpar *🎲 Slumpa bana* fram en bana bland alla. *📅 Dagens bana* och *🗓️ Veckans bana* är nya banor som spelet lägger själv på en av kartorna – samma för alla, ny varje dag respektive varje måndag (`js/dailyCourse.js`). Den tryckta banan tas bort från kartbilden (`js/eraseWorker.js`) och kontrollerna sätts i spårkorsningar: ungefär lika många och lika långt som tävlingsbanan på kartan, korta och långa sträckor om vartannat, vägval där det finns två ungefär lika snabba vägar (backar räknas), inga kontroller på andra sträckor, ingen sträcka som går tillbaka samma väg och få korsande sträckor. Start och mål är tävlingens. Id:t (`dagens-ÅÅÅÅ-MM-DD`) räcker för att alla i ett rum ska få samma bana.
 
 **Spårhjälp** (alla lägen där man genar: fri åkning, Xbox-läget och på håll): står man på ett spår och styr ungefär åt spårets håll (inom 40°) följer man spåret – och fortsätter följa det så länge man styr inom 60° från det –, även i kurvor och åt det håll spaken pekar i korsningar. Styr man tydligt åt ett annat håll lämnar man spåret. Klickar man på kartan går man rakt dit. Se `js/trailAssist.js`.
 
@@ -61,6 +61,7 @@ Koden för *på håll*:
 - `js/online/onlineFlow.js` – skärmarna (skapa, gå med, väntrum), `js/online/onlineGame.js` – loppet, `js/online/rules.js` – reglerna (antal spelare, nedräkning …).
 - `js/profile.js` – vad en åkare är bra på (faktorer mot standardåkaren: spårtyp, uppför, nedför).
 - `js/skiers.js` – åkarna i *Välj spelare* (Elias, Albin, Ulf, Sofia). En ny åkare är en rad här, t.ex. `makeProfile({ id: 'ulf', name: 'Ulf', uphill: 1.1, downhill: 0.95 })` = 10 % snabbare uppför och 5 % långsammare nedför. Utan vald åkare: standardfart och ens eget namn.
+- `js/dailyCourse.js`, `js/eraseWorker.js` – Dagens bana och Veckans bana.
 - `js/padGadgets.js` – prylar, knuffa/sno och reservutrustning i Xbox-läget (allt på samma enhet; använder samma regler som rummen i `js/online/`).
 - `js/effects.js` – tillfälliga fartändringar (boost, senare prylar vid kontroller). Loppet har `addSpeedEffect()` och `onPunch`.
 - Prylar som påverkar andra: `room.sendEvent(till, händelse)` skickar något till en spelare (eller `'all'`), som får det med `room.on('event', …)`.
