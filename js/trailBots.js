@@ -16,8 +16,11 @@ export const BOT_RULES = {
   speedKmh: [9, 15],
   /** Closer than this, in meters, a racer crashes into one. */
   crashMeters: 3,
-  /** A crash holds the racer still for this many seconds. */
-  crashSeconds: 3,
+  /**
+   * A crash holds the racer still for longer the faster they went: least seconds when crawling, most at full
+   * speed, and in between in step with the speed (km/h) up to fullKmh.
+   */
+  crashSeconds: { least: 1, most: 5, fullKmh: 30 },
   /** After a crash the same motionär cannot be crashed into again for this many seconds. */
   calmSeconds: 4,
   /** How near one must be to steal from them, in meters. */
@@ -26,6 +29,13 @@ export const BOT_RULES = {
   colors: [[214, 40, 40], [30, 90, 200], [250, 180, 0], [20, 20, 20], [0, 150, 140], [230, 100, 170],
     [120, 60, 170], [240, 120, 20]],
 };
+
+/** How many seconds a crash at this speed (km/h) holds the racer still, to the half second. */
+export function crashSecondsAt(kmh) {
+  const { least, most, fullKmh } = BOT_RULES.crashSeconds;
+  const share = Math.min(1, Math.max(0, kmh / fullKmh));
+  return Math.round((least + (most - least) * share) * 2) / 2;
+}
 
 /** A share of the points along an edge that must be on wide trail for the edge to count as wide. */
 const WIDE_SHARE = 0.6;
@@ -140,7 +150,7 @@ export class TrailBots {
   crash(place, seconds, realSeconds) {
     const bot = this.nearest(place, seconds, BOT_RULES.crashMeters / this.mpp);
     if (!bot || realSeconds < this.bots[bot.id].calmUntil) return null;
-    this.bots[bot.id].calmUntil = realSeconds + BOT_RULES.crashSeconds + BOT_RULES.calmSeconds;
+    this.bots[bot.id].calmUntil = realSeconds + BOT_RULES.crashSeconds.most + BOT_RULES.calmSeconds;
     return bot;
   }
 }

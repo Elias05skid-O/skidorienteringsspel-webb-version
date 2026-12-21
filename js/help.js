@@ -60,8 +60,9 @@ const TOPICS = [
   {
     key: 'gadgets', title: 'Prylar och motionärer',
     html: `
-      <p><b>Motionärer</b> åker runt på bredspåren. Kör du in i en krockar du och står still i
-      ${BOT_RULES.crashSeconds} sekunder, så åk runt dem.</p>
+      <p><b>Motionärer</b> åker runt på bredspåren. Kör du in i en krockar du och står still,
+      längre ju fortare du åkte: ${BOT_RULES.crashSeconds.least} sekund om du nästan stod still och upp till
+      ${BOT_RULES.crashSeconds.most} sekunder i full fart. Åk runt dem, eller sakta in.</p>
       <p><b>Prylar</b> (i lägen med prylar): kontroller som blinkar guld ger en pryl. Snöboll, fluorvalla,
       bromsslada och mycket mer. Listan <i>Prylar – vad de gör</i> finns i menyn.</p>
       <p><b>Knuffa</b>: åker du bredvid någon kan du trycka på KNUFFA om och om igen tills hen ramlar. Då kan

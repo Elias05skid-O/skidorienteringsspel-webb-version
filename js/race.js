@@ -21,7 +21,7 @@ import { STANDARD_PROFILE, profileFactor } from './profile.js';
 import { SpeedEffects } from './effects.js';
 import { TrailAssist } from './trailAssist.js';
 import { showHelp } from './help.js';
-import { TrailBots, BOT_RULES } from './trailBots.js';
+import { TrailBots, BOT_RULES, crashSecondsAt } from './trailBots.js';
 
 export const SkiingMode = {
   FREE: { key: 'FREE', short: 'Fri åkning', description: 'gena där du vill', speedFactor: 1.0 },
@@ -710,9 +710,12 @@ class Race {
 
   /** Skiing into a motionär: a crash, and standing still for a while. */
   checkBotCrash(t) {
+    const kmh = this.skier.speedKmh;
     if (this.bots.crash(this.skier.position, this.botSeconds, t) === null) return;
-    this.holdStill(BOT_RULES.crashSeconds);
-    this.showMessage(`Du krockade med en motionär! Du står still i ${BOT_RULES.crashSeconds} s`, BOT_RULES.crashSeconds + 1);
+    const seconds = crashSecondsAt(kmh);
+    this.holdStill(seconds);
+    this.showMessage(`Du krockade med en motionär i ${Math.round(kmh)} km/h! Du står still i `
+      + `${String(seconds).replace('.', ',')} s`, seconds + 1);
     this.options.onBotCrash?.();
   }
 
