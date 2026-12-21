@@ -1,0 +1,28 @@
+# Servern för konton, vänner och topplistan
+
+Spelet sparar konton, vänner och tiderna på Dagens bana i ett gratis
+[Supabase](https://supabase.com)-projekt. Utan projekt fungerar spelet som vanligt, men topplistan visar
+bara ens eget bästa på den egna enheten.
+
+## Sätta upp den (en gång)
+
+1. Skapa ett konto på supabase.com och ett nytt projekt (gratisplanen räcker). Välj en region i Europa,
+   till exempel Stockholm eller Frankfurt.
+2. **SQL Editor → New query**: klistra in hela `schema.sql` och tryck **Run**.
+3. **Authentication → Sign In / Providers → Email**: stäng av **Confirm email**. Spelarna loggar in med
+   namn och lösenord, och ingen e-post skickas.
+4. **Project Settings → API**: kopiera **Project URL** och **anon public**-nyckeln till `js/onlineConfig.js`.
+   Anon-nyckeln får synas – vad var och en får göra bestäms av reglerna i `schema.sql`. Den hemliga
+   **service_role**-nyckeln ska aldrig in i spelet.
+5. Lägg till projektets adress (`https://….supabase.co`) i `connect-src` i `index.html`.
+
+## Hur det fungerar
+
+- `profiles`: namnen. Ett konto får sitt namn när det skapas (triggern `make_profile`).
+- `friendships`: vänförfrågningar. Man blir vänner när den andra säger ja, eller direkt om båda har frågat.
+- `best_runs`: varje spelares bästa tid på varje Dagens bana, med mellantider och vägen man åkte (för
+  *Kolla om*). Bara `submit_run` skriver här, och den sparar bara en bättre tid.
+- Alla får läsa topplistan och namnen. Ens vänskaper syns bara för de två det gäller.
+
+Tiderna räknas i webbläsaren, så den som verkligen vill fuska kan skicka en påhittad tid. Servern kollar
+bara att tiden och vägen ser rimliga ut. Tiderna går att ta bort i **Table Editor → best_runs**.

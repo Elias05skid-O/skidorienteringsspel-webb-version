@@ -118,6 +118,9 @@ h1, h2, h3 { margin: 0; }
 .preview { flex: 1; min-height: 260px; display: flex; align-items: center; justify-content: center; margin: 8px 0 14px; }
 .preview img { max-width: 100%; max-height: 62vh; object-fit: contain; border-radius: 8px; }
 .start-area.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+/* Dagens bana: only Fri åkning, over the whole width. */
+.start-area.modes:has(> [hidden]) { grid-template-columns: 1fr; }
+[hidden] { display: none !important; }
 .btn.mode { height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
 .btn.mode small { font-weight: 400; font-size: 13px; }
 .erg-connection {
@@ -640,3 +643,52 @@ h1, h2, h3 { margin: 0; }
   transform: translate(-50%, -60%); border-left: 9px solid transparent; border-right: 9px solid transparent;
   border-bottom: 15px solid rgb(177, 97, 254); }
 .sym.exchange::after { border-left-width: 6px; border-right-width: 6px; border-bottom-width: 10px; }
+
+/* ---------------------------------------------------------------- konto, topplista och Kolla om */
+.start { position: relative; }
+.account-chip { position: absolute; top: 14px; right: 14px; }
+.daily-note { flex-basis: 100%; color: var(--muted); }
+.small-button { padding: 4px 10px; font-size: 14px; }
+.account-form { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 14px; }
+.account-form label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.account-form input { font: inherit; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.account-message { min-height: 1.4em; color: var(--title); }
+.friend-list { list-style: none; padding: 0; }
+.friend-list li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.friend-list li > span:first-child { font-weight: 600; }
+.friend-list li .muted { flex: 1; }
+
+.topplista-box { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
+.topplista-head { display: flex; align-items: center; justify-content: space-between; }
+.topplista { list-style: none; padding: 0; margin: 8px 0 12px; max-height: 320px; overflow-y: auto; }
+.topplista li { display: grid; grid-template-columns: 2.6em 1fr auto 4.8em; gap: 8px; padding: 6px 8px; border-radius: 8px; }
+.topplista li:nth-child(odd) { background: var(--hover); }
+.topplista li.friend { background: rgb(255, 246, 214); }
+.topplista li.mine { background: rgb(214, 236, 255); font-weight: 700; }
+.topplista .place { color: var(--muted); text-align: right; }
+.topplista .time { font-variant-numeric: tabular-nums; font-weight: 700; }
+.topplista .behind { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+.result-note { font-weight: 700; color: var(--title); min-height: 1.3em; }
+
+.replay { position: fixed; inset: 0; z-index: 90; background: var(--background); }
+.replay-map { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.replay-side { position: absolute; top: 12px; right: 12px; width: min(300px, 45vw); max-height: calc(100% - 110px);
+  display: flex; flex-direction: column; padding: 10px; gap: 6px; }
+.replay-side header { display: flex; align-items: center; justify-content: space-between; }
+.replay-list { list-style: none; padding: 0; margin: 0; overflow-y: auto; }
+.replay-list li { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; cursor: pointer; }
+.replay-list li:hover { background: var(--hover); }
+.replay-list li.chosen { background: rgb(214, 236, 255); font-weight: 700; }
+.replay-list .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.replay-list .time { font-variant-numeric: tabular-nums; }
+.replay-list .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; border: 2px solid #fff; box-shadow: 0 0 0 1px #0004; }
+.replay-hint { font-size: 13px; margin: 0; }
+.replay-bar { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 8px; padding: 10px; }
+.replay-bar input[type=range] { flex: 1; min-width: 140px; }
+.replay-clock { font-variant-numeric: tabular-nums; min-width: 4.5em; }
+.replay-speeds .btn.chosen { background: var(--accent); border-color: var(--accent); color: #fff; }
+@media (max-width: 640px) {
+  .replay-side { left: 12px; right: 12px; width: auto; max-height: 34vh; }
+  .account-chip { top: 8px; right: 8px; }
+}

@@ -217,7 +217,7 @@ class MultiplayerRace {
       { speedFactor: gameSpeed(settings.speed).factor,
         // The parts of the screen are small: fewer motionärer, drawn smaller.
         botShare: 0.4,
-        botScale: 0.6,
+        botScale: 0.5,
         ...(gadgets ? {
           highlightControls: places.gadgetControls,
           spares: places.spares,

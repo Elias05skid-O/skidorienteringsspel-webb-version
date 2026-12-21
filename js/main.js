@@ -5,10 +5,11 @@ import { MAX_PADS } from './gamepads.js';
 import { loadCatalog, loadCourse } from './course.js';
 import { dailyId, randomId, generatedTitle, baseCourseOf, drawPreview, KINDS } from './dailyCourse.js';
 import { showHelp, isNewPlayer } from './help.js';
+import { isTopplistaCourse, topplista, saveRun, routeOf, currentPlayer } from './topplista.js';
 import { startRace, SkiingMode, isTouchDevice } from './race.js';
 import { mirrorCourse } from './mirror.js';
 import { bluetooth, ErgState, BOOST_STEPS, describeBoost, isDemo } from './erg.js';
-import { escapeHtml, paceText } from './format.js';
+import { escapeHtml, paceText, formatTime } from './format.js';
 
 const app = document.getElementById('app');
 let stopCurrent = null;
@@ -39,6 +40,7 @@ function showStart() {
     <button class="btn daily-quick" data-daily-start="${k.key}">${k.title}</button>`).join('');
   show(`
     <main class="start">
+      <button class="btn account-chip" data-account>👤 ${escapeHtml(currentPlayer()?.username ?? 'Logga in')}</button>
       <div class="start-inner start-menu">
         <div class="welcome">Välkommen till</div>
         <h1>Elias skidorienteringsspel</h1>
@@ -57,6 +59,7 @@ function showStart() {
         </div>
         <div class="daily-row">
           <span class="daily-label">📅 Dagens bana</span>${daily}
+          <small class="daily-note">🏆 Samma bana för alla i dag, med topplista</small>
         </div>
         <button class="btn help-button" data-help="goal">❓ Så spelar du</button>
       </div>
@@ -68,6 +71,7 @@ function showStart() {
     chosen.made = dailyId(b.dataset.dailyStart);
     showCourses('solo');
   }));
+  app.querySelector('[data-account]').addEventListener('click', () => openAccount(showStart));
   app.querySelectorAll('[data-help]').forEach((b) => b.addEventListener('click', () => {
     showHelp(b.dataset.help);
     app.querySelector('.new-player')?.remove();
@@ -152,6 +156,7 @@ async function showCourses(kind) {
           <div class="muted preview-subtitle"></div>
           <div class="preview"><img alt="Kartan"></div>
           <div class="start-area"></div>
+          <div class="topplista-box" hidden></div>
         </section>
       </div>
     </main>`);
@@ -160,6 +165,9 @@ async function showCourses(kind) {
     { room: () => roomChoice.onBack() }[kind] ?? showStart);
   const lists = Object.fromEntries([...app.querySelectorAll('[data-list]')].map((el) => [el.dataset.list, el]));
   const startArea = app.querySelector('.start-area');
+  const topplistaBox = app.querySelector('.topplista-box');
+  // Dagens bana is skied freely only (the topplista's way); a SkiErg follows the trails.
+  if (skiErg) app.querySelector('[data-action=daily]').closest('.pop-wrap').hidden = true;
   if (skiErg) buildErgArea(startArea);
   else if (kind === 'pads') buildPadsButton(startArea);
   else if (kind === 'room') buildRoomButton(startArea);
@@ -271,6 +279,8 @@ async function showCourses(kind) {
       return;
     }
     app.querySelector('.preview canvas')?.remove();
+    topplistaBox.hidden = true;
+    startArea.querySelectorAll('[data-start=TRAILS]').forEach((b) => { b.hidden = false; });
     app.querySelector('.preview-title').textContent = course ? course.name : 'Ingen bana vald';
     app.querySelector('.preview-subtitle').textContent = course ? `${category.name} · ${course.date}` : '';
     const img = app.querySelector('.preview img');
@@ -301,6 +311,10 @@ async function showCourses(kind) {
     }
     canvas.hidden = true;
     startArea.querySelectorAll('[data-start]').forEach((b) => { b.disabled = true; });
+    const daily = isTopplistaCourse(id);
+    startArea.querySelectorAll('[data-start=TRAILS]').forEach((b) => { b.hidden = daily; });
+    topplistaBox.hidden = !daily;
+    if (daily) showTopplista(id);
     Promise.all([baseCourseOf(id), loadCourse(id)]).then(([base, course]) => {
       if (chosen.made !== id) return;
       const maps = course.layout.mapExchanges.length + 1;
@@ -312,6 +326,51 @@ async function showCourses(kind) {
     }).catch((e) => {
       if (chosen.made === id) subtitle.textContent = `Kunde inte lägga banan: ${e.message}`;
     });
+  }
+
+  /** The topplista of a Dagens bana under its map, with Kolla om. */
+  async function showTopplista(id) {
+    topplistaBox.innerHTML = `<h3>🏆 Topplista</h3><p class="muted">Hämtar tiderna …</p>`;
+    let rows;
+    try {
+      rows = await topplista(id);
+    } catch (e) {
+      if (chosen.made === id) topplistaBox.innerHTML = `<h3>🏆 Topplista</h3><p class="muted">${escapeHtml(e.message)}</p>`;
+      return;
+    }
+    if (chosen.made !== id) return;
+    const me = currentPlayer();
+    topplistaBox.innerHTML = `
+      <div class="topplista-head"><h3>🏆 Topplista</h3>
+        <button class="btn small-button" data-account>${me ? `👤 ${escapeHtml(me.username)}` : '👤 Logga in'}</button></div>
+      <p class="muted">Fri åkning, samma fart för alla (Snabb). ${me ? '' : 'Logga in för att synas för andra.'}</p>
+      ${rows.length ? `<ol class="topplista">${rows.map((r, i) => `
+        <li class="${r.mine ? 'mine' : ''} ${r.friend ? 'friend' : ''}"><span class="place">${i + 1}.</span>
+          <span class="who">${escapeHtml(r.username)}${r.friend ? ' <span title="Vän">★</span>' : ''}${r.mine && r.username !== 'Du' ? ' (du)' : ''}</span>
+          <span class="time">${formatTime(r.seconds)}</span>
+          <span class="behind">${i ? '+' + formatTime(r.seconds - rows[0].seconds) : ''}</span></li>`).join('')}</ol>
+        <button class="btn primary" data-replay>▶ Kolla om – allas snabbaste</button>`
+        : '<p>Ingen har kört dagens bana än. Bli först!</p>'}`;
+    topplistaBox.querySelector('[data-account]').addEventListener('click', () => openAccount(() => showTopplista(id)));
+    topplistaBox.querySelector('[data-replay]')?.addEventListener('click', () => watchAgain(id, rows));
+  }
+
+  /** Kolla om: loads everyone's way (the 30 fastest, with all friends and oneself) and plays them again. */
+  async function watchAgain(id, rows) {
+    const button = topplistaBox.querySelector('[data-replay]');
+    button.disabled = true;
+    button.textContent = 'Hämtar åkningarna …';
+    try {
+      const picked = rows.filter((r, i) => i < 30 || r.friend || r.mine);
+      const [course, routes, { showReplay }] = await Promise.all([loadCourse(id),
+        Promise.all(picked.map((r) => routeOf(id, r.userId).catch(() => null))), import('./replay.js')]);
+      showReplay(course, picked.map((r, i) => ({ ...r, route: routes[i] })));
+    } catch (e) {
+      button.textContent = `Gick inte: ${e.message}`;
+      return;
+    }
+    button.disabled = false;
+    button.textContent = '▶ Kolla om – allas snabbaste';
   }
 
   function buildModeButtons(area) {
@@ -478,7 +537,20 @@ async function play(courseId, mode, ergBoost, back) {
     return;
   }
   show('');
-  stopCurrent = startRace(app, course, mode, ergBoost, back);
+  // Dagens bana: the topplista's race, the same speed for all, the time saved at the finish.
+  const options = isTopplistaCourse(courseId) && mode === SkiingMode.FREE && ergBoost == null ? {
+    competition: true,
+    speedFactor: GAME_SPEEDS.fast.factor,
+    onFinish: (run) => saveRun(courseId, run),
+    resultLink: { label: '🏆 Se topplistan', action: back },
+  } : {};
+  stopCurrent = startRace(app, course, mode, ergBoost, back, options);
+}
+
+/** 👤 Konto, loaded when first opened. */
+async function openAccount(onClose) {
+  const { showAccount } = await import('./account.js');
+  showAccount(onClose);
 }
 
 /** Several players with game controllers: first they join, then the race in a split screen. */

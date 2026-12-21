@@ -29,6 +29,8 @@ export const SkiingMode = {
 };
 
 const TEMPOS = [1, 2, 4, 8, 16];
+/** How often, in race seconds, the way skied is recorded in a competition (see recordRoute). */
+export const ROUTE_STEP = 0.5;
 const DEFAULT_TEMPO_INDEX = 2;
 const MAX_FRAME_SECONDS = 0.1;
 const START_TRAIL_DISTANCE = 60;
@@ -101,8 +103,8 @@ export function isTouchDevice() {
  * @param onBack called when the player wants to choose another course
  * @returns a function that stops the race
  */
-export function startRace(root, course, mode, ergBoost, onBack) {
-  return new Race(root, course, ergBoost != null ? SkiingMode.TRAILS : mode, ergBoost, onBack).stop;
+export function startRace(root, course, mode, ergBoost, onBack, options = {}) {
+  return new Race(root, course, ergBoost != null ? SkiingMode.TRAILS : mode, ergBoost, onBack, options).stop;
 }
 
 /**
@@ -160,6 +162,11 @@ const OTHERS_ALPHA = 0.45;
  *   speedFactor       the game speed, a factor on the normal speed (see gameSpeed.js)
  *   trailOverride (at, trail) → the trail type to ski at, such as a trail made during the race
  *   botShare, botScale how many motionärer there are and how large they are drawn, compared with usual (1)
+ *   competition       a race for the topplista (see topplista.js): the speed is the same for everyone and the
+ *                     kraft cannot be changed, and the way skied is recorded for watching it again
+ *   onFinish          called at the finish with { seconds, splits, route } (route: see recordRoute); may give
+ *                     back a promise of a sentence for the result box
+ *   resultLink        { label, action }: one more button in the result box, such as to the topplista
  */
 class Race {
   constructor(root, course, mode, ergBoost, onBack, options = {}) {
@@ -171,6 +178,7 @@ class Race {
     this.options = options;
     this.player = options.player ?? null;
     this.managed = !!options.managed;
+    this.competition = !!options.competition;
     this.color = options.color ?? TAIL;
     this.profile = options.profile ?? STANDARD_PROFILE;
     this.effects = new SpeedEffects();
@@ -601,7 +609,7 @@ class Race {
   }
 
   setEffort(percent) {
-    if (this.erg) return;
+    if (this.erg || this.competition) return;
     this.effort = clamp(percent, this.touch ? TOUCH_MIN : 0, 100);
   }
 
@@ -640,6 +648,10 @@ class Race {
 
   startOver() {
     this.botSeconds = 0;
+    this.route = [];
+    this.finishNote = null;
+    this.routeLast = { x: 0, y: 0 };
+    this.routeCount = 0;
     const heading = this.layout.startHeading;
     let start = this.layout.start;
     this.follower = new TrailFollower(this.course.graph);
@@ -699,6 +711,11 @@ class Race {
       this.effects.update(realSeconds);
       const after = this.progress.punchTimes.length;
       for (let i = before; i < after; i++) this.options.onPunch?.(i);
+      if (this.competition) this.recordRoute();
+      if (this.finished) {
+        this.finishNote = this.options.onFinish?.({ seconds: this.skier.raceSeconds,
+          splits: [...this.progress.punchTimes], route: this.route }) ?? null;
+      }
     }
     this.botSeconds += seconds;
     if (this.bots && this.started && !this.finished && !this.isHeldStill()) this.checkBotCrash(t);
@@ -706,6 +723,21 @@ class Race {
     this.grade = grade;
     this.draw();
     this.frame = requestAnimationFrame(() => this.tick());
+  }
+
+  /**
+   * Where the skier has been, every ROUTE_STEP race seconds, for watching the race again: map pixels, rounded,
+   * as [x0, y0, dx1, dy1, dx2, dy2, …], each after the first the step from the one before (short to send).
+   */
+  recordRoute() {
+    const want = Math.floor(this.skier.raceSeconds / ROUTE_STEP) + 1;
+    while (this.routeCount < want) {
+      const x = Math.round(this.skier.x);
+      const y = Math.round(this.skier.y);
+      this.route.push(x - this.routeLast.x, y - this.routeLast.y);
+      this.routeLast = { x, y };
+      this.routeCount++;
+    }
   }
 
   /** Skiing into a motionär: a crash, and standing still for a while. */
@@ -1419,7 +1451,7 @@ class Race {
    * seven meters, and never smaller than about 32 pixels on the screen, so they are easy to see and keep away from.
    */
   drawBots(g) {
-    const scale = this.options.botScale ?? 1;
+    const scale = this.options.botScale ?? BOT_RULES.scale;
     const size = Math.max(7 * scale / this.course.metersPerPixel, 32 * scale / Math.max(0.05, this.cameraZoom));
     for (const bot of this.botPlaces()) {
       g.save();
@@ -1703,12 +1735,20 @@ class Race {
         <div class="result-title">Mål!</div>
         <div class="result-time">${formatTime(time)}</div>
         <div>${this.layout.controls.length} kontroller tagna i rätt ordning</div>
+        ${this.finishNote ? '<div class="result-note">Sparar tiden …</div>' : ''}
         <div class="result-buttons">
-          <button class="btn primary" data-result="again">Åk igen${this.touch ? '' : ' (R)'}</button>
+          ${this.options.resultLink ? `<button class="btn primary" data-result="link">${escapeHtml(this.options.resultLink.label)}</button>` : ''}
+          <button class="btn ${this.options.resultLink ? '' : 'primary'}" data-result="again">Åk igen${this.touch ? '' : ' (R)'}</button>
           <button class="btn" data-result="back">Välj en annan bana${this.touch ? '' : ' (Esc)'}</button>
         </div>
       </div>`;
     this.resultBox.querySelector('[data-result=again]').addEventListener('click', () => this.startOver());
+    this.resultBox.querySelector('[data-result=link]')?.addEventListener('click', () => this.options.resultLink.action());
+    const note = this.resultBox.querySelector('.result-note');
+    if (note) {
+      Promise.resolve(this.finishNote).then((text) => { note.textContent = text || ''; },
+        (e) => { note.textContent = `Kunde inte spara tiden: ${e.message}`; });
+    }
     this.resultBox.querySelector('[data-result=back]').addEventListener('click', () => this.back());
     this.resultBox.classList.remove('hidden');
   }

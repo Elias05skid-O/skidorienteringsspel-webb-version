@@ -9,9 +9,9 @@ import { random } from './dailyCourse.js';
 
 export const BOT_RULES = {
   /** One motionär for this many meters of wide trail (at least two where there is some) … */
-  metersEach: 350,
+  metersEach: 550,
   /** … and at most this many. */
-  most: 30,
+  most: 18,
   /** Their speed, in km/h of real time, from the least to the most. */
   speedKmh: [9, 15],
   /** Closer than this, in meters, a racer crashes into one. */
@@ -23,6 +23,8 @@ export const BOT_RULES = {
   crashSeconds: { least: 1, most: 5, fullKmh: 30 },
   /** After a crash the same motionär cannot be crashed into again for this many seconds. */
   calmSeconds: 4,
+  /** How large they are drawn, compared with a skier (the Xbox mode draws them smaller still). */
+  scale: 0.8,
   /** How near one must be to steal from them, in meters. */
   stealMeters: 10,
   /** Their jackets. */

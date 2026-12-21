@@ -570,7 +570,7 @@ function shuffled(n, rng) {
 // ------------------------------------------------------------------------------------------- the preview
 
 /** A picture of the course on its map for the course list, at most `width` pixels wide. */
-export function drawPreview(course, canvas, width = 800) {
+export function drawPreview(course, canvas, width = 800, allParts = false) {
   const scale = Math.min(1, width / course.width);
   canvas.width = Math.round(course.width * scale);
   canvas.height = Math.round(course.height * scale);
@@ -585,7 +585,7 @@ export function drawPreview(course, canvas, width = 800) {
   const stops = [start, ...controls, finish];
   // A course on several maps: the first map's part clear, the others faint, as the first map is what one gets.
   const firstEnd = (course.layout.mapExchanges ?? [])[0];
-  const faint = (stop) => firstEnd !== undefined && stop > firstEnd + 1;
+  const faint = (stop) => !allParts && firstEnd !== undefined && stop > firstEnd + 1;
   const alphaFor = (stop) => (faint(stop) ? 0.3 : 1);
   const gapAt = (i) => (i === 0 ? r * 1.35 : i === stops.length - 1 ? finishRadius : r) + line;
   for (let i = 1; i < stops.length; i++) {

@@ -112,7 +112,7 @@ Mappen är en vanlig statisk webbplats utan byggsteg: den kan läggas på Netlif
 
 ## Motionärer och bredspår
 
-Vid fri åkning (själv, med Xbox-kontroller och på distans) åker motionärer runt på bredspåren (`js/trailBots.js`). I Xbox-läget, där skärmen är delad, är de färre (40 %) och mindre. De svänger slumpvis i korsningarna och åker 9–15 km/h. Åker man in i en krockar man och står still, längre ju fortare man åkte: 1 s nästan stilla, 3 s i 15 km/h och 5 s från 30 km/h (`BOT_RULES.crashSeconds`). Har man en trasig stav eller skida kan man sno en hel från en motionär med SNO-knappen (Y på kontrollen), med 25 % chans per tryck. Var motionärerna är beror bara på banan och tiden, så alla i ett rum ser dem på samma ställen utan att något skickas.
+Vid fri åkning (själv, med Xbox-kontroller och på distans) åker motionärer runt på bredspåren (`js/trailBots.js`). I Xbox-läget, där skärmen är delad, är de färre (40 %) och mindre (50 %). De svänger slumpvis i korsningarna och åker 9–15 km/h. Åker man in i en krockar man och står still, längre ju fortare man åkte: 1 s nästan stilla, 3 s i 15 km/h och 5 s från 30 km/h (`BOT_RULES.crashSeconds`). Har man en trasig stav eller skida kan man sno en hel från en motionär med SNO-knappen (Y på kontrollen), med 25 % chans per tryck. Var motionärerna är beror bara på banan och tiden, så alla i ett rum ser dem på samma ställen utan att något skickas.
 
 Spårhjälpen (`js/trailAssist.js`) är mycket starkare på bredspår än på smalspår. Den tar tag på upp till 16 m avstånd, följer även när man styr upp till 70° snett och drar tillbaka till mitten av spåret.
 
@@ -136,3 +136,16 @@ inte en i taget. Lägger du till en `import` i en av de modulerna, lägg till fi
 
 *❓ Så spelar du* (`js/help.js`) finns på startskärmen, i banvalet och i loppet (under loppet pausas spelet så
 länge hjälpen är öppen). Första gången visar startskärmen en gul ruta, *Ny här?*, som leder dit.
+
+## Konton, vänner och topplista
+
+Dagens bana har en topplista (`js/topplista.js`). Banan körs bara i Fri åkning, med samma fart för alla
+(Snabb) och fast kraft, och vägen man åker spelas in var 0,5 s. Vid mål sparas tiden. Topplistan under
+kartan visar alla som kört banan, snabbast först. Ens vänner har ★ och ens egen rad är blå.
+*▶ Kolla om* (`js/replay.js`) spelar upp allas snabbaste åkningar samtidigt på kartan, med tid,
+hastighet ×5–×60, zoom och följ en åkare.
+
+Konton och vänner (`js/account.js`) kräver ett Supabase-projekt, se `supabase/README.md`. Tills
+`js/onlineConfig.js` är ifylld sparas ens bästa tid bara på den egna enheten.
+
+Motionärerna är färre (en per 550 m bredspår, högst 18) och ritas i 80 % storlek (50 % i Xbox-läget).

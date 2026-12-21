@@ -1,0 +1,273 @@
+// Accounts, friends and the topplista on Dagens bana. Kept in a Supabase project (onlineConfig.js and
+// supabase/schema.sql), spoken to with plain fetch: its sign-in (auth/v1) and its tables and functions (rest/v1).
+// Without a project, or before signing in, the topplista shows this device's own best time only, kept here.
+import { ONLINE } from './onlineConfig.js';
+
+const SESSION_KEY = 'skido.session';
+const LOCAL_KEY = 'skido.best.';
+/** Names may be 3–20 letters, digits, spaces, - and _ (as in schema.sql). */
+export const USERNAME_SHAPE = /^[A-Za-z0-9ÅÄÖåäöÆØæøÜüÉé_ -]{3,20}$/;
+export const MIN_PASSWORD = 6;
+
+/** True when the game has a server for accounts and the topplista. */
+export function isOnline() {
+  return Boolean(ONLINE.url && ONLINE.anonKey);
+}
+
+/** A course whose times go on the topplista: Dagens bana. */
+export function isTopplistaCourse(courseId) {
+  return /^dagens-(sprint|medel|lang)-\d{4}-\d{2}-\d{2}$/.test(courseId ?? '');
+}
+
+// ---------------------------------------------------------------- the account
+
+let session = readSession();
+const listeners = new Set();
+
+/** The player signed in on this device, { id, username }, or null. */
+export function currentPlayer() {
+  return session ? { id: session.userId, username: session.username } : null;
+}
+
+/** Calls back whenever one signs in or out; returns a function that stops it. */
+export function onAccountChange(callback) {
+  listeners.add(callback);
+  return () => listeners.delete(callback);
+}
+
+/** Makes an account. People sign in with a name and a password; no e-mail is asked for or sent. */
+export async function signUp(username, password) {
+  const name = username.trim();
+  if (!USERNAME_SHAPE.test(name)) throw new Error('Namnet ska vara 3–20 tecken: bokstäver, siffror, mellanslag, - och _.');
+  if (password.length < MIN_PASSWORD) throw new Error(`Lösenordet ska vara minst ${MIN_PASSWORD} tecken.`);
+  if (!(await rpc('username_free', { p_username: name }, false))) throw new Error('Det namnet är upptaget. Välj ett annat.');
+  const data = await auth('signup', { email: emailFor(name), password, data: { username: name } });
+  if (!data.access_token) throw new Error('Kontot skapades men kunde inte logga in. Prova att logga in.');
+  keepSession(data, name);
+}
+
+export async function signIn(username, password) {
+  const name = username.trim();
+  let data;
+  try {
+    data = await auth('token?grant_type=password', { email: emailFor(name), password });
+  } catch (e) {
+    if (e.status === 400) throw new Error('Fel namn eller lösenord.');
+    throw e;
+  }
+  const profile = await rest(`profiles?id=eq.${data.user.id}&select=username`, { token: data.access_token });
+  keepSession(data, profile[0]?.username ?? name);
+}
+
+export function signOut() {
+  if (session && isOnline()) {
+    fetch(`${ONLINE.url}/auth/v1/logout`, { method: 'POST', headers: headers(session.accessToken) }).catch(() => {});
+  }
+  session = null;
+  saveSession();
+}
+
+/**
+ * The address the server knows an account by: made from the name, so that people only need a name. Nothing
+ * is ever sent to it; letters such as å are kept as hex.
+ */
+function emailFor(username) {
+  const hex = [...new TextEncoder().encode(username.trim().toLowerCase())]
+    .map((b) => b.toString(16).padStart(2, '0')).join('');
+  return `u${hex}@${ONLINE.emailDomain}`;
+}
+
+function keepSession(data, username) {
+  session = {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token,
+    expiresAt: Date.now() / 1000 + (data.expires_in ?? 3600),
+    userId: data.user.id,
+    username,
+  };
+  saveSession();
+}
+
+function readSession() {
+  try {
+    return JSON.parse(localStorage.getItem(SESSION_KEY)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function saveSession() {
+  try {
+    if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    else localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Private browsing: signed in until the page is closed.
+  }
+  listeners.forEach((f) => f(currentPlayer()));
+}
+
+/** A fresh sign-in token, renewed when it is about to run out; null when not signed in. */
+async function token() {
+  if (!session) return null;
+  if (session.expiresAt - Date.now() / 1000 > 60) return session.accessToken;
+  try {
+    const data = await auth('token?grant_type=refresh_token', { refresh_token: session.refreshToken });
+    keepSession(data, session.username);
+    return session.accessToken;
+  } catch (e) {
+    if (e.status === 400 || e.status === 401) signOut();
+    throw e;
+  }
+}
+
+// ---------------------------------------------------------------- friends
+
+/** My friends and friend asks: [{ id, username, state: 'friend' | 'incoming' | 'outgoing' }]. */
+export async function friends() {
+  if (!isOnline() || !session) return [];
+  return rpc('my_friends', {});
+}
+
+/** Asks someone to be friends, by name. Returns what happened, in words. */
+export async function askFriend(username) {
+  const name = username.trim();
+  const result = await rpc('request_friend', { p_username: name });
+  return {
+    asked: `Du har frågat ${name}. Ni blir vänner när hen säger ja.`,
+    friends: `Du och ${name} är nu vänner!`,
+    'no-such-player': `Det finns ingen spelare som heter ${name}.`,
+    self: 'Det är ju du!',
+    'not-logged-in': 'Logga in först.',
+  }[result] ?? result;
+}
+
+export function acceptFriend(id) {
+  return rpc('accept_friend', { p_other: id });
+}
+
+export function removeFriend(id) {
+  return rpc('remove_friend', { p_other: id });
+}
+
+// ---------------------------------------------------------------- the topplista
+
+/**
+ * Saves a finished race: on the server when signed in, and the best on this device always.
+ * @param run { seconds, splits, route } (route: see Race.recordRoute)
+ * @returns a sentence for the result box
+ */
+export async function saveRun(courseId, run) {
+  const local = localBest(courseId);
+  const better = !local || run.seconds < local.seconds;
+  if (better) keepLocal(courseId, run);
+  if (!isOnline()) return better ? 'Ditt bästa på den här banan!' : `Ditt bästa är ${clock(local.seconds)}.`;
+  if (!session) return 'Logga in för att komma med på topplistan.';
+  const place = await rpc('submit_run', { p_course: courseId, p_seconds: run.seconds,
+    p_splits: run.splits, p_route: run.route });
+  return better ? `Ditt bästa! Plats ${place} på topplistan.` : `Ditt bästa är kvar: plats ${place} på topplistan.`;
+}
+
+/**
+ * Everyone's best on a course, fastest first: [{ userId, username, seconds, splits, mine, friend }]. Offline,
+ * only this device's own best.
+ */
+export async function topplista(courseId) {
+  if (!isOnline()) {
+    const local = localBest(courseId);
+    return local ? [{ userId: 'me', username: 'Du', seconds: local.seconds, splits: local.splits, mine: true,
+      friend: false }] : [];
+  }
+  const [rows, mates] = await Promise.all([
+    rest(`best_runs?course_id=eq.${encodeURIComponent(courseId)}&select=user_id,seconds,splits,profiles(username)`
+      + '&order=seconds.asc&limit=500'),
+    friends().catch(() => []),
+  ]);
+  const friendIds = new Set(mates.filter((m) => m.state === 'friend').map((m) => m.id));
+  return rows.map((r) => ({ userId: r.user_id, username: r.profiles?.username ?? '?', seconds: r.seconds,
+    splits: r.splits, mine: r.user_id === session?.userId, friend: friendIds.has(r.user_id) }));
+}
+
+/** The way someone skied their best on a course (see Race.recordRoute), as [{ x, y }], or null. */
+export async function routeOf(courseId, userId) {
+  if (userId === 'me' || !isOnline()) return unpackRoute(localBest(courseId)?.route);
+  const rows = await rest(`best_runs?course_id=eq.${encodeURIComponent(courseId)}&user_id=eq.${userId}&select=route`);
+  return unpackRoute(rows[0]?.route);
+}
+
+/** [x0, y0, dx1, dy1, …] to [{ x, y }]. */
+export function unpackRoute(packed) {
+  if (!packed?.length) return null;
+  const points = [];
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i + 1 < packed.length; i += 2) {
+    x += packed[i];
+    y += packed[i + 1];
+    points.push({ x, y });
+  }
+  return points;
+}
+
+function clock(seconds) {
+  const s = Math.round(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function localBest(courseId) {
+  try {
+    return JSON.parse(localStorage.getItem(LOCAL_KEY + courseId)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function keepLocal(courseId, run) {
+  try {
+    localStorage.setItem(LOCAL_KEY + courseId, JSON.stringify(run));
+  } catch {
+    // Full or private: the time is still sent to the server.
+  }
+}
+
+// ---------------------------------------------------------------- talking to the server
+
+function headers(accessToken) {
+  return { apikey: ONLINE.anonKey, Authorization: `Bearer ${accessToken ?? ONLINE.anonKey}`,
+    'Content-Type': 'application/json' };
+}
+
+function auth(path, body) {
+  return send(`${ONLINE.url}/auth/v1/${path}`, { method: 'POST', headers: headers(), body: JSON.stringify(body) });
+}
+
+async function rest(path, { token: given } = {}) {
+  return send(`${ONLINE.url}/rest/v1/${path}`, { headers: headers(given ?? await token()) });
+}
+
+async function rpc(name, args, signedIn = true) {
+  return send(`${ONLINE.url}/rest/v1/rpc/${name}`, { method: 'POST',
+    headers: headers(signedIn ? await token() : null), body: JSON.stringify(args) });
+}
+
+async function send(url, init) {
+  if (!isOnline()) throw new Error('Spelet har ingen server för konton än.');
+  let response;
+  try {
+    response = await fetch(url, init);
+  } catch {
+    throw new Error('Kommer inte åt servern. Är du ansluten till internet?');
+  }
+  const text = await response.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = { message: text };
+  }
+  if (!response.ok) {
+    const error = new Error(data?.msg ?? data?.message ?? data?.error_description ?? `Fel ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}

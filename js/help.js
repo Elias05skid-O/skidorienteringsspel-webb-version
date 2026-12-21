@@ -49,7 +49,11 @@ const TOPICS = [
       <p><b>🎿 Spela själv</b> – välj en tävling, klass och bana. <i>Fri åkning</i>: du genar där du vill.
       <i>Följ spåren</i>: du väljer bara väg i korsningarna (← →, ↑ rakt fram, ↓ vänd) och spelet åker åt dig.</p>
       <p><b>📅 Dagens bana</b> – en ny bana som spelet lägger på en av kartorna, samma för alla i dag:
-      sprint, medeldistans eller långdistans. Långdistansen är uppdelad på 3–4 kartor.</p>
+      sprint, medeldistans eller långdistans (3–4 kartor). Den körs i Fri åkning med samma fart för alla, och
+      tiden hamnar på <b>🏆 topplistan</b>. Där syns alla som kört banan, snabbast först, och dina vänner
+      märks med ★. Med <b>▶ Kolla om</b> ser du allas snabbaste åkningar samtidigt på kartan.</p>
+      <p><b>👤 Konto</b> – uppe till höger på startskärmen. Välj ett namn och ett lösenord (ingen e-post).
+      Lägg till vänner med deras namn; ni blir vänner när de säger ja.</p>
       <p><b>🎲 Slumpa bana</b> – en riktig tävlingsbana på måfå, eller en helt ny bana.</p>
       <p><b>🎮 Xbox-kontroller</b> – 1–8 spelare på samma skärm, som delas. Välj fart, spegelvänd karta och
       om ni vill ha prylar.</p>
