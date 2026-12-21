@@ -7,6 +7,7 @@ import { PUSH_RULES, brokenFactor, brokenText, gearText, isBroken, nearestWithin
 import { chooseSpares, spareAt } from './online/spares.js';
 import { TrailType } from './course.js';
 import { Button } from './gamepads.js';
+import { BOT_RULES } from './trailBots.js';
 
 const NOTICE_SECONDS = 2.5;
 const MARK_STEP_METERS = 1.5;
@@ -242,7 +243,10 @@ export class PadGadgets {
     if (status.finished || this.races[i].isHeldStill()) return null;
     const others = this.players.filter((p) => p.id !== i && !this.status(p.id).finished)
       .map((p) => ({ id: p.id, position: this.status(p.id).position }));
-    return nearestWithin(status.position, others, PUSH_RULES.meters / this.course.metersPerPixel);
+    const player = nearestWithin(status.position, others, PUSH_RULES.meters / this.course.metersPerPixel);
+    // With something broken, a motionär nearby can be stolen from too.
+    if (player || !isBroken(this.state[i].broken)) return player;
+    return this.races[i].nearestBot(BOT_RULES.stealMeters) ? { id: -1, bot: true } : null;
   }
 
   showPush(i, racing) {
@@ -260,7 +264,9 @@ export class PadGadgets {
     const t = performance.now();
     if (target === null || t - s.lastTap < PUSH_RULES.tapGapMs) return;
     s.lastTap = t;
-    if (isBroken(s.broken)) {
+    if (target.bot) {
+      if (Math.random() < PUSH_RULES.botStealChance) this.stealFromBot(i);
+    } else if (isBroken(s.broken)) {
       if (Math.random() < PUSH_RULES.stealChance) this.steal(i, target.id);
     } else if (Math.random() < PUSH_RULES.chance) {
       this.pushOver(i, target.id);
@@ -306,6 +312,14 @@ export class PadGadgets {
     this.setBroken(i, { pole: mine.broken.pole && !taken.pole, ski: mine.broken.ski && !taken.ski });
     this.notify(i, `Du snodde ${gearText(taken.pole, taken.ski)} från ${this.nameOf(j)}!${
       isBroken(mine.broken) ? '' : ' Nu går det som vanligt igen.'}`, 3);
+  }
+
+  /** Player i takes a whole pole or ski from a motionär, who always has them. */
+  stealFromBot(i) {
+    const s = this.state[i];
+    const what = gearText(s.broken.pole, s.broken.ski);
+    this.setBroken(i, { pole: false, ski: false });
+    this.notify(i, `Du snodde ${what} från en motionär! Nu går det som vanligt igen.`, 3);
   }
 
   /** Passing a spare equipment place with something broken: all whole again. */

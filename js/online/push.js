@@ -17,6 +17,8 @@ export const PUSH_RULES = {
   chance: 0.15,
   /** The chance that one tap steals a pole or ski, for one who has a broken one. */
   stealChance: 0.1,
+  /** The same from a motionär (trailBots.js), who does not see it coming. */
+  botStealChance: 0.25,
   /** Taps closer together than this, in milliseconds, count as one. */
   tapGapMs: 250,
   /** The one pushed lies still for this many whole seconds, from the least to the most. */

@@ -1,10 +1,9 @@
-// Dagens bana and Veckans bana: a new course, made up by the game, on one of the maps, the same for everyone on
-// the same day or week. The printed course is taken off the map (eraseWorker.js) and a course is laid the way a
+// Dagens bana: a new course, made up by the game, on one of the maps, the same for everyone on the same day. The printed course is taken off the map (eraseWorker.js) and a course is laid the way a
 // course setter would: controls at trail junctions, legs of different lengths with route choices, no control
 // on the way of another leg, no going back the way you came, and the start and finish where the race had them.
 //
-// The id says it all, so that everyone in a room gets the same course: "dagens-2026-12-21" (that day) or
-// "veckans-2026-12-21" (the week starting that Monday).
+// The id says it all, so that everyone in a room gets the same course: "dagens-2026-12-21" (that day). The code
+// can also make one a week ("veckans-…", period 'week'), which is not offered now.
 import { loadCatalog, loadCourse, TrailType } from './course.js';
 
 export const PERIODS = {

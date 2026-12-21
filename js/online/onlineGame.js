@@ -16,6 +16,7 @@ import { TrailType } from '../course.js';
 import { displayName } from '../skiers.js';
 import { escapeHtml } from '../format.js';
 import { gameSpeed } from '../gameSpeed.js';
+import { BOT_RULES } from '../trailBots.js';
 
 const GO_SHOWN_SECONDS = 1.2;
 const NOTICE_SECONDS = 2.5;
@@ -341,7 +342,10 @@ class OnlineGame {
     const others = this.room.players
       .filter((p) => p.id !== this.room.selfId && this.states[p.id] && !this.states[p.id].finished)
       .map((p) => ({ id: p.id, position: this.states[p.id].position }));
-    return nearestWithin(status.position, others, PUSH_RULES.meters / this.course.metersPerPixel);
+    const player = nearestWithin(status.position, others, PUSH_RULES.meters / this.course.metersPerPixel);
+    // With something broken, a motionär nearby (trailBots.js) can be stolen from too.
+    if (player || !isBroken(this.broken)) return player;
+    return this.race.nearestBot(BOT_RULES.stealMeters) ? { id: null, bot: true } : null;
   }
 
   /** KNUFFA, or SNO with something broken; grey with no one close enough. */
@@ -369,7 +373,13 @@ class OnlineGame {
     this.pushButton.classList.remove('tapped');
     void this.pushButton.offsetWidth;
     this.pushButton.classList.add('tapped');
-    if (isBroken(this.broken)) {
+    if (target.bot) {
+      if (Math.random() < PUSH_RULES.botStealChance) {
+        const what = gearText(this.broken.pole, this.broken.ski);
+        this.setBroken({ pole: false, ski: false });
+        this.notify(`Du snodde ${what} från en motionär! Nu går det som vanligt igen.`, 3);
+      }
+    } else if (isBroken(this.broken)) {
       if (Math.random() < PUSH_RULES.stealChance) this.room.sendEvent(target.id, { type: 'steal', ...this.broken });
     } else if (Math.random() < PUSH_RULES.chance) {
       this.room.sendEvent(target.id, { type: 'push' });

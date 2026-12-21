@@ -133,7 +133,6 @@ async function showCourses(kind) {
         </div>
         <div class="select-actions">
           <button class="btn" data-action="daily" title="En ny bana som spelet lägger på en av kartorna – ny varje dag, samma för alla">📅 Dagens bana</button>
-          <button class="btn" data-action="weekly" title="En ny bana som spelet lägger på en av kartorna – ny varje måndag, samma för alla">🗓️ Veckans bana</button>
           <button class="btn" data-action="random" title="Väljer en bana på måfå bland alla">🎲 Slumpa bana</button>
           <button class="btn" data-action="back">← Tillbaka</button>
         </div>
@@ -174,7 +173,7 @@ async function showCourses(kind) {
       className: pick.cls.name, courseId: pick.course.id, made: null });
     render();
   };
-  // Dagens bana / Veckans bana: a course the game lays on one of the maps; shown instead of the lists' course.
+  // Dagens bana: a course the game lays on one of the maps; shown instead of the lists' course.
   const chooseMade = (period) => {
     chosen.made = generatedId(period);
     render();
@@ -183,7 +182,6 @@ async function showCourses(kind) {
     choose(allCourses[Math.floor(Math.random() * allCourses.length)]);
   });
   app.querySelector('[data-action=daily]').addEventListener('click', () => chooseMade('day'));
-  app.querySelector('[data-action=weekly]').addEventListener('click', () => chooseMade('week'));
   const findCourse = () => {
     const category = categories.find((c) => c.key === chosen.category);
     const year = category?.years.find((y) => y.year === chosen.year);
@@ -269,7 +267,7 @@ async function showCourses(kind) {
     startArea.querySelectorAll('[data-start]').forEach((b) => { b.disabled = !course; });
   }
 
-  /** Dagens bana / Veckans bana in the preview: its map and course once they are made. */
+  /** Dagens bana in the preview: its map and course once they are made. */
   function showMade(id) {
     app.querySelector('.preview-title').textContent = generatedTitle(id);
     const subtitle = app.querySelector('.preview-subtitle');

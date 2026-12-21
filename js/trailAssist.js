@@ -20,6 +20,14 @@ const AIM_METERS = 5;
 const PULL = 0.6;
 /** Aiming is used only when the aim is at most this far from the trail's direction, in degrees. */
 const AIM_DEGREES = 60;
+/**
+ * On the wide trails the help is much stronger, so they are easy to follow: it takes the skier from further
+ * out, follows when steering further away from the trail's direction, and pulls back to the middle harder.
+ * The narrow trails keep the help above.
+ */
+const WIDE = { captureMeters: 16, startDegrees: 70, keepDegrees: 88, pull: 1.2 };
+/** A share of the points along a stretch that must be on wide trail for it to count as wide. */
+const WIDE_SHARE = 0.6;
 
 const DEG = Math.PI / 180;
 
@@ -27,14 +35,17 @@ export class TrailAssist {
   /**
    * @param graph the trails (TrailGraph)
    * @param metersPerPixel the map's scale
+   * @param course the course, to know which stretches are wide trail (left out: none are)
    */
-  constructor(graph, metersPerPixel) {
+  constructor(graph, metersPerPixel, course = null) {
     this.graph = graph;
+    this.course = course;
     this.capture = CAPTURE_METERS / metersPerPixel;
+    this.wideCapture = WIDE.captureMeters / metersPerPixel;
     this.judge = JUDGE_METERS / metersPerPixel;
     this.aim = AIM_METERS / metersPerPixel;
     this.following = false;
-    this.cell = Math.max(8, this.capture * 2);
+    this.cell = Math.max(8, this.wideCapture * 2);
     this.cells = new Map();
     /** The trails' stretches, and lines added later (addLine). */
     this.lines = [];
@@ -44,6 +55,9 @@ export class TrailAssist {
   addEdge(edge) {
     const e = this.lines.length;
     this.lines.push(edge);
+    let wide = 0;
+    if (this.course) for (const p of edge.points) if (this.course.trailAt(p.x, p.y).key === 'wide') wide++;
+    edge.wide = edge.points.length > 0 && wide / edge.points.length >= WIDE_SHARE;
     for (let i = 1; i < edge.points.length; i++) this.index(e, i, edge.points[i - 1], edge.points[i]);
   }
 
@@ -89,6 +103,7 @@ export class TrailAssist {
       return { x: dirX, y: dirY };
     }
     const limit = Math.cos((this.following ? KEEP_DEGREES : START_DEGREES) * DEG);
+    const wideLimit = Math.cos((this.following ? WIDE.keepDegrees : WIDE.startDegrees) * DEG);
     let best = null;
     for (const [e, i] of this.nearby(at)) {
       const edge = this.lines[e];
@@ -101,7 +116,8 @@ export class TrailAssist {
       const t = Math.max(0, Math.min(1, ((at.x - a.x) * dx + (at.y - a.y) * dy) / lengthSquared));
       const near = { x: a.x + dx * t, y: a.y + dy * t };
       const gap = Math.hypot(near.x - at.x, near.y - at.y);
-      if (gap > this.capture) continue;
+      const capture = edge.wide ? this.wideCapture : this.capture;
+      if (gap > capture) continue;
       // Along the trail the way the skier steers, aiming a bit ahead so bends are followed smoothly.
       const forward = dx * dirX + dy * dirY >= 0 ? 1 : -1;
       const along = edge.distances[i - 1] + t * Math.sqrt(lengthSquared);
@@ -119,11 +135,11 @@ export class TrailAssist {
       ty /= length;
       // Whether the trail goes the way steered is judged by the trail's own direction …
       const match = tx * dirX + ty * dirY;
-      if (match < limit) continue;
+      if (match < (edge.wide ? wideLimit : limit)) continue;
       // The best stretch points most like the stick; nearer ones win a little at junctions.
-      const score = match - 0.2 * gap / this.capture;
+      const score = match - 0.2 * gap / capture;
       // … but the skier aims at the middle of the trail a bit ahead, which brings the skier back onto it.
-      if (!best || score > best.score) best = { score, tx, ty, near, gap, edge, along, forward };
+      if (!best || score > best.score) best = { score, tx, ty, near, gap, edge, along, forward, capture };
     }
     if (!best) {
       this.following = false;
@@ -138,7 +154,8 @@ export class TrailAssist {
       return { x: ax / aimLength, y: ay / aimLength };
     }
     // Along the trail's direction, pulled in towards its middle the more the further out the skier is.
-    const pull = best.gap > 0 ? PULL * Math.min(1, best.gap / this.capture) / best.gap : 0;
+    const strength = best.edge.wide ? WIDE.pull : PULL;
+    const pull = best.gap > 0 ? strength * Math.min(1, best.gap / best.capture) / best.gap : 0;
     const x = best.tx + (best.near.x - at.x) * pull;
     const y = best.ty + (best.near.y - at.y) * pull;
     const length = Math.hypot(x, y);

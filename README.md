@@ -24,7 +24,7 @@ python3 -m http.server 8000
 
 Alla åker ungefär 19 % fortare än banans grundfarter (10 %, 3 % och 5 % till; `SPEED_FACTOR` i `js/race.js`). Lutningen räknas på alla underlag, även när man genar: uppför 12 % går ungefär hälften så fort som på plant, nedför 12 % ungefär 1,5 gånger så fort.
 
-I banvalet slumpar *🎲 Slumpa bana* fram en bana bland alla. *📅 Dagens bana* och *🗓️ Veckans bana* är nya banor som spelet lägger själv på en av kartorna – samma för alla, ny varje dag respektive varje måndag (`js/dailyCourse.js`). Den tryckta banan tas bort från kartbilden (`js/eraseWorker.js`) och kontrollerna sätts i spårkorsningar: ungefär lika många och lika långt som tävlingsbanan på kartan, korta och långa sträckor om vartannat, vägval där det finns två ungefär lika snabba vägar (backar räknas), inga kontroller på andra sträckor, ingen sträcka som går tillbaka samma väg och få korsande sträckor. Start och mål är tävlingens. Id:t (`dagens-ÅÅÅÅ-MM-DD`) räcker för att alla i ett rum ska få samma bana.
+I banvalet slumpar *🎲 Slumpa bana* fram en bana bland alla. *📅 Dagens bana* är en ny bana som spelet lägger själv på en av kartorna – samma för alla och ny varje dag (`js/dailyCourse.js`). Den tryckta banan tas bort från kartbilden (`js/eraseWorker.js`) och kontrollerna sätts i spårkorsningar: ungefär lika många och lika långt som tävlingsbanan på kartan, korta och långa sträckor om vartannat, vägval där det finns två ungefär lika snabba vägar (backar räknas), inga kontroller på andra sträckor, ingen sträcka som går tillbaka samma väg och få korsande sträckor. Start och mål är tävlingens. Id:t (`dagens-ÅÅÅÅ-MM-DD`) räcker för att alla i ett rum ska få samma bana.
 
 **Spårhjälp** (alla lägen där man genar: fri åkning, Xbox-läget och på håll): står man på ett spår och styr ungefär åt spårets håll (inom 40°) följer man spåret – och fortsätter följa det så länge man styr inom 60° från det –, även i kurvor och åt det håll spaken pekar i korsningar. Styr man tydligt åt ett annat håll lämnar man spåret. Klickar man på kartan går man rakt dit. Se `js/trailAssist.js`.
 
@@ -61,7 +61,8 @@ Koden för *på håll*:
 - `js/online/onlineFlow.js` – skärmarna (skapa, gå med, väntrum), `js/online/onlineGame.js` – loppet, `js/online/rules.js` – reglerna (antal spelare, nedräkning …).
 - `js/profile.js` – vad en åkare är bra på (faktorer mot standardåkaren: spårtyp, uppför, nedför).
 - `js/skiers.js` – åkarna i *Välj spelare* (Elias, Albin, Ulf, Sofia). En ny åkare är en rad här, t.ex. `makeProfile({ id: 'ulf', name: 'Ulf', uphill: 1.1, downhill: 0.95 })` = 10 % snabbare uppför och 5 % långsammare nedför. Utan vald åkare: standardfart och ens eget namn.
-- `js/dailyCourse.js`, `js/eraseWorker.js` – Dagens bana och Veckans bana.
+- `js/dailyCourse.js`, `js/eraseWorker.js` – Dagens bana.
+- `js/trailBots.js` – motionärerna på bredspåren.
 - `js/padGadgets.js` – prylar, knuffa/sno och reservutrustning i Xbox-läget (allt på samma enhet; använder samma regler som rummen i `js/online/`).
 - `js/effects.js` – tillfälliga fartändringar (boost, senare prylar vid kontroller). Loppet har `addSpeedEffect()` och `onPunch`.
 - Prylar som påverkar andra: `room.sendEvent(till, händelse)` skickar något till en spelare (eller `'all'`), som får det med `room.on('event', …)`.
@@ -81,3 +82,18 @@ Banorna (`data/`) tas fram av Mac-projektet. Lägg in banan där som vanligt och
 ## Lägga ut på nätet
 
 Mappen är en vanlig statisk webbplats utan byggsteg: den kan läggas på Netlify, Cloudflare Pages eller liknande direkt från Bitbucket.
+
+## Motionärer och bredspår
+
+Vid fri åkning (själv, med Xbox-kontroller och på distans) åker motionärer runt på bredspåren (`js/trailBots.js`). De svänger slumpvis i korsningarna och åker 9–15 km/h. Åker man in i en krockar man och står still i 3 s. Har man en trasig stav eller skida kan man sno en hel från en motionär med SNO-knappen (Y på kontrollen), med 25 % chans per tryck. Var motionärerna är beror bara på banan och tiden, så alla i ett rum ser dem på samma ställen utan att något skickas.
+
+Spårhjälpen (`js/trailAssist.js`) är mycket starkare på bredspår än på smalspår. Den tar tag på upp till 16 m avstånd, följer även när man styr upp till 70° snett och drar tillbaka till mitten av spåret.
+
+## Inför en förstapersonsvy
+
+Tanken är att spelet senare ska kunna visas ur åkarens ögon, med en animation av åkningen, kanske först för en bana. Därför hålls det som händer skilt från hur det ritas:
+- **Åkaren:** `race.status()` ger plats, riktning och tid.
+- **Motionärerna:** `TrailBots.at(sekunder)` ger plats, riktning och färg för varje motionär.
+- **Terrängen:** banan (`Course`) ger höjd (`heightAt`), spårtyp (`trailAt`) och spårnätet (`graph`).
+
+En förstapersonsvy kan alltså läsa samma uppgifter som kartvyn utan att ändra spelets regler.

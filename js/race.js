@@ -20,6 +20,7 @@ import { formatTime, paceText, escapeHtml } from './format.js';
 import { STANDARD_PROFILE, profileFactor } from './profile.js';
 import { SpeedEffects } from './effects.js';
 import { TrailAssist } from './trailAssist.js';
+import { TrailBots, BOT_RULES } from './trailBots.js';
 
 export const SkiingMode = {
   FREE: { key: 'FREE', short: 'Fri åkning', description: 'gena där du vill', speedFactor: 1.0 },
@@ -173,7 +174,12 @@ class Race {
     this.effects = new SpeedEffects();
     // Skiing freely, steering roughly along a trail follows it.
     this.trailAssist = mode === SkiingMode.FREE && course.graph?.edges.length
-      ? new TrailAssist(course.graph, course.metersPerPixel) : null;
+      ? new TrailAssist(course.graph, course.metersPerPixel, course) : null;
+    // Motionärer on the wide trails, to keep away from (trailBots.js); only when skiing freely, where one can
+    // steer round them. Each race has its own, all in the same places at the same time.
+    this.bots = mode === SkiingMode.FREE && options.bots !== false && course.graph?.edges.length
+      ? new TrailBots(course, seedOf(course.id)) : null;
+    this.botSeconds = 0;
     this.others = [];
     this.paused = false;
     this.waitingForStart = false;
@@ -621,6 +627,7 @@ class Race {
   }
 
   startOver() {
+    this.botSeconds = 0;
     const heading = this.layout.startHeading;
     let start = this.layout.start;
     this.follower = new TrailFollower(this.course.graph);
@@ -681,10 +688,36 @@ class Race {
       const after = this.progress.punchTimes.length;
       for (let i = before; i < after; i++) this.options.onPunch?.(i);
     }
+    this.botSeconds += seconds;
+    if (this.bots && this.started && !this.finished && !this.isHeldStill()) this.checkBotCrash(t);
     this.trail = trail;
     this.grade = grade;
     this.draw();
     this.frame = requestAnimationFrame(() => this.tick());
+  }
+
+  /** Skiing into a motionär: a crash, and standing still for a while. */
+  checkBotCrash(t) {
+    if (this.bots.crash(this.skier.position, this.botSeconds, t) === null) return;
+    this.holdStill(BOT_RULES.crashSeconds);
+    this.showMessage(`Du krockade med en motionär! Du står still i ${BOT_RULES.crashSeconds} s`, BOT_RULES.crashSeconds + 1);
+    this.options.onBotCrash?.();
+  }
+
+  /** The nearest motionär within some meters, or null (for stealing a pole or ski from them). */
+  nearestBot(meters) {
+    return this.bots ? this.bots.nearest(this.skier.position, this.botSeconds, meters / this.course.metersPerPixel) : null;
+  }
+
+  /** Where the motionärer are now, on the map: [{ id, x, y, heading, color }]. */
+  botPlaces() {
+    return this.bots ? this.bots.at(this.botSeconds) : [];
+  }
+
+  /** A short message over the map, as the one at a control. */
+  showMessage(text, seconds) {
+    this.toast = text;
+    this.toastUntil = now() + seconds;
   }
 
   tempo() {
@@ -1059,6 +1092,7 @@ class Race {
     if (this.marks) this.drawMarks(g);
     this.drawCourse(g);
     if (this.options.spares?.length) this.drawSpares(g);
+    if (this.bots) this.drawBots(g);
     g.restore();
     const part = this.mapPart();
     if (part) this.drawNumbers(g, part.from + 1, part.to);
@@ -1365,6 +1399,49 @@ class Race {
    * where it is, and a fork beside it (see SPARE_SYMBOL in online/spares.js). Sized as on a printed map, where
    * the control circle is 6 mm across.
    */
+  /**
+   * The motionärer, seen from above: skis and poles, a jacket in their colour and a head. Drawn as large as about
+   * seven meters, and never smaller than about 32 pixels on the screen, so they are easy to see and keep away from.
+   */
+  drawBots(g) {
+    const size = Math.max(7 / this.course.metersPerPixel, 32 / Math.max(0.05, this.cameraZoom));
+    for (const bot of this.botPlaces()) {
+      g.save();
+      g.translate(bot.x, bot.y);
+      g.rotate(bot.heading);
+      // Up is the way they go.
+      g.lineCap = 'round';
+      g.strokeStyle = 'rgba(20, 20, 20, 0.9)';
+      g.lineWidth = size * 0.09;
+      for (const side of [-1, 1]) {
+        g.beginPath();
+        g.moveTo(side * size * 0.16, -size * 0.75);
+        g.lineTo(side * size * 0.16, size * 0.6);
+        g.stroke();
+      }
+      g.strokeStyle = 'rgba(90, 90, 90, 0.9)';
+      g.lineWidth = size * 0.06;
+      for (const side of [-1, 1]) {
+        g.beginPath();
+        g.moveTo(side * size * 0.32, -size * 0.05);
+        g.lineTo(side * size * 0.42, size * 0.5);
+        g.stroke();
+      }
+      g.fillStyle = rgba(bot.color, 1);
+      g.strokeStyle = 'rgb(255, 255, 255)';
+      g.lineWidth = size * 0.06;
+      g.beginPath();
+      g.ellipse(0, size * 0.02, size * 0.3, size * 0.2, 0, 0, 2 * Math.PI);
+      g.fill();
+      g.stroke();
+      g.fillStyle = 'rgb(245, 205, 170)';
+      g.beginPath();
+      g.arc(0, -size * 0.06, size * 0.12, 0, 2 * Math.PI);
+      g.fill();
+      g.restore();
+    }
+  }
+
   drawSpares(g) {
     const mm = this.layout.controlRadius / 3;
     const { color, dotMm, forkLineMm, forkPath, forkFrom } = SPARE_SYMBOL;
@@ -1666,4 +1743,11 @@ function setHtml(element, html) {
     element._html = html;
     element.innerHTML = html;
   }
+}
+
+/** A number from a text, the same every time: the seed of a course's motionärer. */
+function seedOf(text) {
+  let h = 2166136261;
+  for (let i = 0; i < String(text).length; i++) h = Math.imul(h ^ String(text).charCodeAt(i), 16777619);
+  return h >>> 0;
 }
