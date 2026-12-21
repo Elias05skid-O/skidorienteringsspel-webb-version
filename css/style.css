@@ -595,3 +595,48 @@ h1, h2, h3 { margin: 0; }
 .pop-menu[hidden] { display: none; }
 .pop-menu .btn { display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
 .pop-menu .btn small { font-weight: 400; opacity: 0.75; }
+
+/* ---------------------------------------------------------------- start screen: all ways to play at once */
+.start-menu { max-width: 760px; gap: 16px; }
+.start-menu h1 { margin-bottom: 8px; }
+.start-menu .question { font-size: 20px; color: var(--muted); }
+.mode-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; width: 100%; margin-top: 8px; }
+.mode-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  min-height: 132px; padding: 16px; font-size: 22px; }
+.mode-card small { font-size: 14px; font-weight: 400; opacity: 0.9; }
+.mode-icon { font-size: 34px; line-height: 1; }
+.daily-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; width: 100%;
+  padding: 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--border); }
+.daily-label { font-weight: 700; color: var(--title); margin-right: 4px; }
+.daily-quick { min-width: 130px; }
+.help-button { margin-top: 4px; }
+.new-player { width: 100%; background: rgb(255, 246, 214); border-color: rgb(240, 200, 90); font-size: 17px; }
+@media (max-width: 560px) {
+  .mode-grid { grid-template-columns: 1fr; }
+  .mode-card { min-height: 96px; }
+  .start h1 { margin-bottom: 4px; }
+}
+
+/* ---------------------------------------------------------------- Så spelar du */
+.help-overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: rgba(10, 30, 55, 0.55); }
+.help-card { width: min(680px, 100%); max-height: calc(100dvh - 32px); display: flex; flex-direction: column;
+  background: var(--card); border-radius: 16px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.3); overflow: hidden; }
+.help-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 8px; }
+.help-head h2 { color: var(--title); }
+.help-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 10px; border-bottom: 1px solid var(--border); }
+.help-tabs .btn { padding: 6px 12px; font-size: 15px; }
+.help-tabs .btn.chosen { background: var(--accent); border-color: var(--accent); color: #fff; }
+.help-body { padding: 14px 20px 20px; overflow-y: auto; line-height: 1.5; text-align: left; }
+.help-body p, .help-body ul { margin: 0 0 10px; }
+.help-body h4 { margin: 12px 0 4px; color: var(--title); }
+.help-symbols { list-style: none; padding: 0; }
+.help-symbols li { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.sym { flex: none; width: 28px; height: 28px; position: relative; }
+.sym.ring::before, .sym.finish::before, .sym.finish::after, .sym.exchange::before {
+  content: ''; position: absolute; inset: 3px; border: 3px solid rgb(177, 97, 254); border-radius: 50%; }
+.sym.finish::after { inset: 8px; }
+.sym.triangle::before, .sym.exchange::after { content: ''; position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -60%); border-left: 9px solid transparent; border-right: 9px solid transparent;
+  border-bottom: 15px solid rgb(177, 97, 254); }
+.sym.exchange::after { border-left-width: 6px; border-right-width: 6px; border-bottom-width: 10px; }

@@ -3,11 +3,10 @@ import { DEFAULT_SETTINGS } from './online/protocol.js';
 import { GAME_SPEEDS } from './gameSpeed.js';
 import { MAX_PADS } from './gamepads.js';
 import { loadCatalog, loadCourse } from './course.js';
-import { dailyId, randomId, generatedTitle, baseCourseOf, drawPreview } from './dailyCourse.js';
+import { dailyId, randomId, generatedTitle, baseCourseOf, drawPreview, KINDS } from './dailyCourse.js';
+import { showHelp, isNewPlayer } from './help.js';
 import { startRace, SkiingMode, isTouchDevice } from './race.js';
-import { showLobby, startMultiplayer } from './multiplayer.js';
 import { mirrorCourse } from './mirror.js';
-import { showRemoteStart } from './online/onlineFlow.js';
 import { bluetooth, ErgState, BOOST_STEPS, describeBoost, isDemo } from './erg.js';
 import { escapeHtml, paceText } from './format.js';
 
@@ -36,67 +35,55 @@ function show(html) {
 // ---------------------------------------------------------------- start screen
 
 function showStart() {
+  const daily = Object.values(KINDS).map((k) => `
+    <button class="btn daily-quick" data-daily-start="${k.key}">${k.title}</button>`).join('');
   show(`
     <main class="start">
-      <div class="start-inner">
+      <div class="start-inner start-menu">
         <div class="welcome">Välkommen till</div>
         <h1>Elias skidorienteringsspel</h1>
-        <div class="question">Hur vill du spela?</div>
-        <button class="btn primary huge" data-mode="game">Spela som spel</button>
-        <button class="btn primary huge" data-mode="skierg">Spela via SkiErg</button>
+        <div class="question">Skidorientering på riktiga tävlingskartor. Hur vill du spela?</div>
+        ${isNewPlayer() ? `<button class="btn new-player" data-help="goal">
+          👋 <b>Ny här?</b> Läs <u>Så spelar du</u> – det tar en minut</button>` : ''}
+        <div class="mode-grid">
+          <button class="btn primary mode-card" data-go="solo"><span class="mode-icon">🎿</span>
+            <b>Spela själv</b><small>välj en tävling och bana och åk</small></button>
+          <button class="btn primary mode-card" data-go="pads"><span class="mode-icon">🎮</span>
+            <b>Xbox-kontroller</b><small>1–${MAX_PADS} spelare på samma skärm</small></button>
+          <button class="btn primary mode-card" data-go="remote"><span class="mode-icon">📱</span>
+            <b>Spela på distans</b><small>var och en på sin enhet, med en rumskod</small></button>
+          <button class="btn primary mode-card" data-go="skierg"><span class="mode-icon">🚣</span>
+            <b>SkiErg</b><small>dra i en SkiErg så åker du på kartan</small></button>
+        </div>
+        <div class="daily-row">
+          <span class="daily-label">📅 Dagens bana</span>${daily}
+        </div>
+        <button class="btn help-button" data-help="goal">❓ Så spelar du</button>
       </div>
     </main>`);
-  app.querySelector('[data-mode=game]').addEventListener('click', showPlayChoice);
-  app.querySelector('[data-mode=skierg]').addEventListener('click', () => showCourses('skierg'));
-}
-
-// ---------------------------------------------------------------- choices
-
-/**
- * A screen with a question and big buttons, as ChoiceView.java.
- * @param choices [{ title, description, action }], action null for a button that cannot be pressed yet
- */
-function showChoice(title, question, choices, onBack) {
-  show(`
-    <main class="start">
-      <div class="start-inner">
-        <h1 class="choice-title">${escapeHtml(title)}</h1>
-        <div class="question">${escapeHtml(question)}</div>
-        ${choices.map((c, i) => `
-          <button class="btn ${c.action ? 'primary' : ''} huge choice" data-choice="${i}" ${c.action ? '' : 'disabled'}>
-            ${escapeHtml(c.title)}<small>${escapeHtml(c.description)}</small>
-          </button>`).join('')}
-        <button class="btn back-button" data-action="back">← Tillbaka</button>
-      </div>
-    </main>`);
-  choices.forEach((c, i) => {
-    if (c.action) app.querySelector(`[data-choice="${i}"]`).addEventListener('click', c.action);
-  });
-  app.querySelector('[data-action=back]').addEventListener('click', onBack);
-}
-
-function showPlayChoice() {
-  showChoice('Spela som spel', 'Vill du spela själv eller mot andra?', [
-    { title: 'Spela själv', description: 'fri åkning eller följ spåren', action: () => showCourses('solo') },
-    { title: 'Spela mot andra', description: 'flerspelarläge', action: showMultiplayerChoice },
-  ], showStart);
-}
-
-function showMultiplayerChoice() {
-  showChoice('Flerspelarläge', 'Hur vill ni spela?', [
-    { title: 'Spela flera med kontroller', description: `1–${MAX_PADS} Xbox-kontroller, skärmen delas`,
-      action: () => showCourses('pads') },
-    { title: 'Spela flera på håll', description: 'var och en på sin telefon, med en rumskod', action: () => showRemote() },
-  ], showPlayChoice);
+  const go = { solo: () => { chosen.made = null; showCourses('solo'); }, pads: () => showCourses('pads'), remote: () => showRemote(),
+    skierg: () => showCourses('skierg') };
+  app.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', go[b.dataset.go]));
+  app.querySelectorAll('[data-daily-start]').forEach((b) => b.addEventListener('click', () => {
+    chosen.made = dailyId(b.dataset.dailyStart);
+    showCourses('solo');
+  }));
+  app.querySelectorAll('[data-help]').forEach((b) => b.addEventListener('click', () => {
+    showHelp(b.dataset.help);
+    app.querySelector('.new-player')?.remove();
+  }));
 }
 
 // ---------------------------------------------------------------- course list
 
 /** Spela flera på håll: create a room or join one with a code; see online/onlineFlow.js. */
-function showRemote(options = {}) {
+async function showRemote(options = {}) {
+  show('<main class="start"><div class="start-inner"><div class="question">Laddar …</div></div></main>');
+  // Loaded first when needed, so the game starts faster.
+  const { showRemoteStart } = await import('./online/onlineFlow.js');
   show('');
   showRemoteStart(app, {
-    back: showMultiplayerChoice,
+    back: showStart,
     chooseCourse: (onChosen, { onBack, buttonText }) => {
       Object.assign(roomChoice, { onChosen, onBack, buttonText });
       showCourses('room');
@@ -148,6 +135,7 @@ async function showCourses(kind) {
               <button class="btn" data-random="new"><b>En ny bana</b><small>som spelet lägger på en karta</small></button>
             </div>
           </div>
+          <button class="btn" data-action="help" title="Så spelar du">❓</button>
           <button class="btn" data-action="back">← Tillbaka</button>
         </div>
       </header>
@@ -167,8 +155,9 @@ async function showCourses(kind) {
         </section>
       </div>
     </main>`);
+  app.querySelector('[data-action=help]').addEventListener('click', () => showHelp(kind === 'solo' ? 'modes' : 'steer'));
   app.querySelector('[data-action=back]').addEventListener('click',
-    { solo: showPlayChoice, pads: showMultiplayerChoice, room: () => roomChoice.onBack() }[kind] ?? showStart);
+    { room: () => roomChoice.onBack() }[kind] ?? showStart);
   const lists = Object.fromEntries([...app.querySelectorAll('[data-list]')].map((el) => [el.dataset.list, el]));
   const startArea = app.querySelector('.start-area');
   if (skiErg) buildErgArea(startArea);
@@ -504,6 +493,7 @@ async function playTogether(courseId, settings = DEFAULT_SETTINGS) {
   }
   show('');
   const raceCourse = settings.mirror ? mirrorCourse(course) : course;
+  const { showLobby, startMultiplayer } = await import('./multiplayer.js');
   stopCurrent = showLobby(app, course.name, lastPads, (players) => {
     lastPads = players.map((p) => p.index);
     show('');

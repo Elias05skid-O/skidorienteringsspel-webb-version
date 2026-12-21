@@ -20,6 +20,7 @@ import { formatTime, paceText, escapeHtml } from './format.js';
 import { STANDARD_PROFILE, profileFactor } from './profile.js';
 import { SpeedEffects } from './effects.js';
 import { TrailAssist } from './trailAssist.js';
+import { showHelp } from './help.js';
 import { TrailBots, BOT_RULES } from './trailBots.js';
 
 export const SkiingMode = {
@@ -230,6 +231,7 @@ class Race {
             <div class="race-subtitle">${escapeHtml(this.course.subtitle)}</div>
           </div>
           <div class="race-header-buttons">
+            <button class="btn" data-action="help" title="Så spelar du">❓</button>
             <button class="btn" data-action="restart" title="Börja om (R)">↺<span class="long"> Börja om</span></button>
             <button class="btn" data-action="back" title="Välj en annan bana (Esc)">←<span class="long"> Välj en annan bana</span><span class="short"> Banor</span></button>
           </div>
@@ -278,16 +280,25 @@ class Race {
     }
     root.querySelector('[data-action=back]').addEventListener('click', () => this.back());
     root.querySelector('[data-action=restart]').addEventListener('click', () => this.startOver());
+    root.querySelector('[data-action=help]')?.addEventListener('click', () => this.openHelp());
     this.buildTouchControls();
     this.resize();
   }
 
   /** What the ☰ menu in the corner holds, or null for no menu (then the header has the buttons). */
+  /** Så spelar du over the race, which waits meanwhile. */
+  openHelp() {
+    const wasPaused = this.paused;
+    this.setPaused(true);
+    showHelp('steer', () => this.setPaused(wasPaused));
+  }
+
   cornerMenuItems() {
     let items = this.options.menuItems ?? null;
     if (!items && this.touch && !this.managed) {
       items = [{ label: 'Börja om', action: () => this.startOver() },
-        { label: 'Välj en annan bana', action: () => this.back() }];
+        { label: 'Välj en annan bana', action: () => this.back() },
+        { label: 'Så spelar du', action: () => this.openHelp() }];
     }
     return items;
   }

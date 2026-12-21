@@ -24,6 +24,8 @@ python3 -m http.server 8000
 
 Alla åker ungefär 19 % fortare än banans grundfarter (10 %, 3 % och 5 % till; `SPEED_FACTOR` i `js/race.js`). Lutningen räknas på alla underlag, även när man genar: uppför 12 % går ungefär hälften så fort som på plant, nedför 12 % ungefär 1,5 gånger så fort.
 
+Startskärmen visar alla sätt att spela direkt: *Spela själv*, *Xbox-kontroller*, *Spela på distans* och *SkiErg*, och dessutom snabbknappar till dagens sprint, medeldistans och långdistans.
+
 I banvalet öppnar *🎲 Slumpa bana* ett val. *En av banorna* är en riktig tävlingsbana på måfå. *En ny bana* är en bana som spelet lägger själv, med distans och karta på måfå.
 
 *📅 Dagens bana* öppnar tre val: *Dagens sprint*, *Dagens medeldistans* och *Dagens långdistans*. De är samma för alla och nya varje dag (`js/dailyCourse.js`).
@@ -122,3 +124,15 @@ Tanken är att spelet senare ska kunna visas ur åkarens ögon, med en animation
 - **Terrängen:** banan (`Course`) ger höjd (`heightAt`), spårtyp (`trailAt`) och spårnätet (`graph`).
 
 En förstapersonsvy kan alltså läsa samma uppgifter som kartvyn utan att ändra spelets regler.
+
+## Snabb start
+
+Vid start laddas bara det som behövs för startskärmen och för att åka själv. Spel på distans
+(`js/online/…`, PeerJS) och Xbox-läget (`js/multiplayer.js`, `js/padGadgets.js`) laddas först när man väljer
+dem. `index.html` förladdar startens moduler med `<link rel="modulepreload">`, så att de hämtas samtidigt och
+inte en i taget. Lägger du till en `import` i en av de modulerna, lägg till filen i listan där också.
+
+## Hjälp för nya spelare
+
+*❓ Så spelar du* (`js/help.js`) finns på startskärmen, i banvalet och i loppet (under loppet pausas spelet så
+länge hjälpen är öppen). Första gången visar startskärmen en gul ruta, *Ny här?*, som leder dit.
