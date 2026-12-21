@@ -30,11 +30,13 @@ I banvalet öppnar *🎲 Slumpa bana* ett val. *En av banorna* är en riktig tä
 
 Banorna som spelet lägger efterliknar de riktiga banorna i spelet (`KINDS`):
 
-| Distans | Fågelvägen | Kontroller | Längsta inlopp |
-|---|---|---|---|
-| Sprint | 2,5–3,4 km | 8–12 | 250 m |
-| Medeldistans | 6,5–8,8 km | 14–20 | 350 m |
-| Långdistans | 14,5–18 km | 20–28 | 500 m |
+| Distans | Fågelvägen | Kontroller | Inlopp (vanligt) | Kartor |
+|---|---|---|---|---|
+| Sprint | 2,4–3,6 km | 8–13 | ca 125 m | 1 |
+| Medeldistans | 5–9 km | 14–20 | ca 140 m | 1 |
+| Långdistans | 14,8–18,5 km | 22–30 | ca 115 m | 3–4, en i taget |
+
+Måtten kommer från de 28 riktiga banorna i spelet: längd, antal kontroller, andelen korta, mellanlånga och långa sträckor, hur lång första sträckan är och inloppet. Långdistanserna får fler korta sträckor och en lång första sträcka. De trycks på 3–4 kartor, och spelet visar en del i taget, som vid riktiga kartbyten. Kartbytet läggs helst nära arenan, och sträckor på olika kartor får korsa varandra eftersom de aldrig syns samtidigt.
 
 Kartan väljs bland tävlingar av samma slag först. Den måste ha ett tillräckligt stort spårnät, och dagens banor går igenom kartorna i en blandad ordning. Den tryckta banan tas bort från kartbilden (`js/eraseWorker.js`). Start och mål är tävlingens.
 

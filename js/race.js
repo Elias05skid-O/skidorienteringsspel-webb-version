@@ -1275,9 +1275,9 @@ class Race {
    */
   mapPart() {
     const exchanges = this.layout.mapExchanges;
-    // A course made up by the game (Dagens bana): no course on the map, the whole course is drawn.
-    if (this.layout.drawn) return { from: -1, to: this.layout.controls.length };
-    if (!exchanges?.length) return null;
+    // A course made up by the game (Dagens bana) has no course on the map: the whole course is drawn, or the
+    // part being skied when it has several maps.
+    if (!exchanges?.length) return this.layout.drawn ? { from: -1, to: this.layout.controls.length } : null;
     const taken = this.progress.punchTimes.length;
     let from = -1;
     for (const e of exchanges) if (taken > e) from = e;

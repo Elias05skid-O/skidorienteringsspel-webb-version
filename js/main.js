@@ -136,9 +136,9 @@ async function showCourses(kind) {
             <button class="btn" data-action="daily" aria-expanded="false"
               title="Nya banor som spelet lägger på kartorna – nya varje dag, samma för alla">📅 Dagens bana ▾</button>
             <div class="pop-menu" data-menu="daily" hidden>
-              <button class="btn" data-daily="sprint"><b>Dagens sprint</b><small>ca 3 km, 8–12 kontroller</small></button>
-              <button class="btn" data-daily="medel"><b>Dagens medeldistans</b><small>ca 7,5 km, 14–20 kontroller</small></button>
-              <button class="btn" data-daily="lang"><b>Dagens långdistans</b><small>ca 16 km, 20–28 kontroller</small></button>
+              <button class="btn" data-daily="sprint"><b>Dagens sprint</b><small>ca 3 km, 8–13 kontroller</small></button>
+              <button class="btn" data-daily="medel"><b>Dagens medeldistans</b><small>ca 7 km, 14–20 kontroller</small></button>
+              <button class="btn" data-daily="lang"><b>Dagens långdistans</b><small>ca 16 km, 22–30 kontroller, 3–4 kartor</small></button>
             </div>
           </div>
           <div class="pop-wrap">
@@ -314,7 +314,9 @@ async function showCourses(kind) {
     startArea.querySelectorAll('[data-start]').forEach((b) => { b.disabled = true; });
     Promise.all([baseCourseOf(id), loadCourse(id)]).then(([base, course]) => {
       if (chosen.made !== id) return;
-      subtitle.textContent = `Ny bana på kartan från ${base.name} · ${course.layout.controls.length} kontroller`;
+      const maps = course.layout.mapExchanges.length + 1;
+      subtitle.textContent = `Ny bana på kartan från ${base.name} · ${course.layout.controls.length} kontroller${
+        maps > 1 ? ` · ${maps} kartor, en i taget` : ''}`;
       drawPreview(course, canvas);
       canvas.hidden = false;
       startArea.querySelectorAll('[data-start]').forEach((b) => { b.disabled = false; });

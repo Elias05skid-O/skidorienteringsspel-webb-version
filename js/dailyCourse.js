@@ -10,17 +10,27 @@
 import { loadCatalog, loadCourse, TrailType } from './course.js';
 
 /**
- * The kinds of course, as the real ones in the game (2025–2026): straight-line length in km, number of controls,
- * the share of short, middle and long legs, the longest run-in to the finish in meters, how large the map's trail
- * network must be (km corner to corner), and which races' maps are used first.
+ * The kinds of course, measured on the real races in the game (2025–2026, 28 courses):
+ *   km        straight-line length, from the least to the most
+ *   controls  number of controls
+ *   legs      the share of short (under 0.7 of the average leg), middle and long (over 1.3) legs
+ *   short     how long a short leg is, as a share of the average leg; long: from the least to the most
+ *   first     the first leg, as a share of the average (long races start far out)
+ *   runIn     the run-in from the last control to the finish, in meters: least, usual, most
+ *   mapKm     how large the map's trail network must be, corner to corner, in km
+ *   maps      which races' maps are used, the right kind first
+ *   parts     long races are printed on several maps, one part shown at a time (race.js mapPart)
  */
 export const KINDS = {
-  sprint: { key: 'sprint', name: 'sprint', title: 'Sprint', km: [2.5, 3.4], controls: [8, 12],
-    legs: [0.35, 0.45, 0.2], longest: 2.2, runIn: 250, mapKm: 1.2, maps: ['Sprint', 'Medeldistans'] },
-  medel: { key: 'medel', name: 'medeldistans', title: 'Medeldistans', km: [6.5, 8.8], controls: [14, 20],
-    legs: [0.3, 0.45, 0.25], longest: 2.4, runIn: 350, mapKm: 2.0, maps: ['Medeldistans', 'Långdistans', 'Sprint'] },
-  lang: { key: 'lang', name: 'långdistans', title: 'Långdistans', km: [14.5, 18], controls: [20, 28],
-    legs: [0.25, 0.4, 0.35], longest: 3, runIn: 500, mapKm: 3.2, maps: ['Långdistans', 'Medeldistans'] },
+  sprint: { key: 'sprint', name: 'sprint', title: 'Sprint', km: [2.4, 3.6], controls: [8, 13],
+    legs: [0.29, 0.45, 0.26], short: 0.51, long: [1.35, 2.4], first: 1.05, runIn: [60, 125, 220],
+    mapKm: 1.2, maps: ['Sprint', 'Medeldistans'] },
+  medel: { key: 'medel', name: 'medeldistans', title: 'Medeldistans', km: [5, 9], controls: [14, 20],
+    legs: [0.33, 0.4, 0.27], short: 0.52, long: [1.35, 2.4], first: 1.1, runIn: [60, 140, 230],
+    mapKm: 2.0, maps: ['Medeldistans', 'Långdistans', 'Sprint'] },
+  lang: { key: 'lang', name: 'långdistans', title: 'Långdistans', km: [14.8, 18.5], controls: [22, 30],
+    legs: [0.41, 0.3, 0.29], short: 0.42, long: [1.35, 2.6], first: 1.8, runIn: [70, 115, 250],
+    mapKm: 3.2, maps: ['Långdistans', 'Medeldistans'], parts: [3, 4] },
 };
 
 const DAY_MS = 86400000;
@@ -166,10 +176,14 @@ export function makeLayout(base, kind, rng) {
   const count = kind.controls[0] + Math.floor(rng() * (kind.controls[1] - kind.controls[0] + 1));
   const km = kind.km[0] + rng() * (kind.km[1] - kind.km[0]);
   const average = km * 1000 / (count + 1);
+  // A long course is printed on several maps: where the parts end is planned first, about evenly.
+  const parts = kind.parts ? kind.parts[0] + Math.floor(rng() * (kind.parts[1] - kind.parts[0] + 1)) : 1;
+  const exchanges = [];
+  for (let p = 1; p < parts; p++) exchanges.push(Math.round(count * p / parts) - 1);
   let best = null;
   for (let strict = 1; strict >= 0.4 && !best; strict -= 0.3) {
     for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-      const course = planner.attempt(rng, kind, count, average, strict);
+      const course = planner.attempt(rng, kind, count, average, strict, exchanges);
       if (course && (!best || course.score > best.score)) best = course;
     }
   }
@@ -180,7 +194,7 @@ export function makeLayout(base, kind, rng) {
     controls,
     startHeading: Math.atan2(first.x - old.start.x, old.start.y - first.y),
     joinedLegs: new Set(),
-    mapExchanges: [],
+    mapExchanges: best ? exchanges : [],
     // The game draws the whole course itself (race.js mapPart), as the map has no course printed on it.
     drawn: true,
   };
@@ -357,12 +371,15 @@ class Planner {
   }
 
   /** One course made by choosing control after control, with some chance in it; null if it got stuck. */
-  attempt(rng, kind, count, average, strict) {
+  attempt(rng, kind, count, average, strict, exchanges = []) {
     const minimum = Math.max(this.radius * 4 * this.mpp, 50);
     const start = this.nodes[this.start];
     const finish = this.nodes[this.finish];
     const chosen = [];
     const points = [start];
+    // Where the part on the map now starts in points: only its own legs are seen together on one map.
+    let partStart = 0;
+    const arena = { x: (start.x + finish.x) / 2, y: (start.y + finish.y) / 2 };
     // The junctions the fastest ways of the legs so far pass: a later control there would be on their way.
     const passed = new Set();
     const [shortShare, middleShare] = kind.legs;
@@ -371,39 +388,45 @@ class Planner {
     let total = 0;
     for (let k = 0; k < count; k++) {
       const last = k === count - 1;
+      const exchange = exchanges.includes(k);
+      const part = points.slice(partStart);
       const here = this.nodes[current];
       const before = points.length > 1 ? points[points.length - 2] : null;
       // A leg length to aim for: short, middle or long, as on a real course of the kind; the first leg not short.
-      const pick = k === 0 ? shortShare + rng() * (1 - shortShare) : rng();
-      const size = pick < shortShare ? 0.5 : pick < shortShare + middleShare ? 1 : 1.6 + rng() * (kind.longest - 1.6);
+      const pick = rng();
+      const size = k === 0 ? kind.first
+        : pick < shortShare ? kind.short : pick < shortShare + middleShare ? 1 : kind.long[0] + rng() * (kind.long[1] - kind.long[0]);
       const target = average * size * (0.85 + rng() * 0.3);
       const options = [];
       for (const c of this.candidates) {
         if (chosen.includes(c)) continue;
         const p = this.nodes[c];
         const length = this.meters(here, p);
-        if (length < average * 0.3 * strict || length > average * ((kind.longest + 0.3) / strict)) continue;
+        if (length < average * 0.25 * strict || length > average * ((kind.long[1] + 0.5) / strict)) continue;
         if (points.some((q) => this.meters(p, q) < minimum) || this.meters(p, finish) < minimum) continue;
         const home = this.meters(p, finish);
         if (home > (count - k) * average * (1.7 / strict)) continue;
         // A short run-in from the last control to the finish, as at a real race.
-        if (last && (home > kind.runIn / strict || home < Math.min(minimum * 1.5, kind.runIn * 0.4))) continue;
+        if (last && (home > kind.runIn[2] / strict || home < Math.min(minimum, kind.runIn[0]))) continue;
         // Not back the way you came: the next leg turns at least 50° away from the one before.
         if (before && angleBetween(before, here, p) < 50 * strict) continue;
         // No control on the way: the leg keeps well clear of the other controls, and the control of the legs.
-        if (points.slice(0, -1).some((q) => segmentDistance(q, here, p) < this.radius * 2.2)) continue;
+        if (part.slice(0, -1).some((q) => segmentDistance(q, here, p) < this.radius * 2.2)) continue;
         let onLeg = false;
-        for (let i = 1; i < points.length - 1 && !onLeg; i++) {
-          onLeg = segmentDistance(p, points[i - 1], points[i]) < this.radius * 2.2;
+        for (let i = 1; i < part.length - 1 && !onLeg; i++) {
+          onLeg = segmentDistance(p, part[i - 1], part[i]) < this.radius * 2.2;
         }
         if (onLeg) continue;
         // Legs crossing each other now and then is all right; often makes the course hard to read.
         let crossed = 0;
-        for (let i = 1; i < points.length - 1; i++) if (cross(points[i - 1], points[i], here, p)) crossed++;
+        for (let i = 1; i < part.length - 1; i++) if (cross(part[i - 1], part[i], here, p)) crossed++;
         if (crossed > (strict === 1 ? 1 : 3)) continue;
         const fit = Math.exp(-(((length - target) / (average * 0.45)) ** 2));
         const onWay = passed.has(c) ? 1.5 : 0;
-        options.push({ c, length, cheap: fit + rng() * 0.5 - crossed * 1.5 - onWay });
+        // The map is exchanged at or near the arena, as at real long races.
+        const atArena = exchange ? 1.5 * Math.exp(-((this.meters(p, arena) / average) ** 2)) : 0;
+        const runIn = last ? Math.exp(-(((home - kind.runIn[1]) / kind.runIn[1]) ** 2)) : 0;
+        options.push({ c, length, cheap: fit + rng() * 0.5 - crossed * 1.5 - onWay + atArena + runIn });
       }
       if (options.length === 0) return null;
       options.sort((p, q) => q.cheap - p.cheap);
@@ -426,6 +449,11 @@ class Planner {
       chosen.push(next.c);
       points.push(this.nodes[next.c]);
       for (const node of next.leg.passes) passed.add(node);
+      if (exchange) {
+        // A new map: the next part starts at this control.
+        partStart = points.length - 1;
+        passed.clear();
+      }
       score += next.value;
       total += next.length;
       current = next.c;
@@ -437,7 +465,9 @@ class Planner {
     // About the length asked for, legs that do not cross each other too often, and the map well used.
     const wanted = average * (count + 1);
     score -= Math.abs(total - wanted) / wanted * count * 0.8;
-    score -= crossings(points.concat([finish])) * 1.2;
+    const all = points.concat([finish]);
+    const ends = [0, ...exchanges.map((e) => e + 1), all.length - 1];
+    for (let i = 1; i < ends.length; i++) score -= crossings(all.slice(ends[i - 1], ends[i] + 1)) * 1.2;
     const cells = new Set(points.map((q) => `${Math.floor(q.x * this.mpp / average)},${Math.floor(q.y * this.mpp / average)}`));
     score += cells.size * 0.15;
     return { controls: chosen, score };
@@ -553,6 +583,10 @@ export function drawPreview(course, canvas, width = 800) {
   g.fillStyle = 'rgb(177, 97, 254)';
   g.lineWidth = line;
   const stops = [start, ...controls, finish];
+  // A course on several maps: the first map's part clear, the others faint, as the first map is what one gets.
+  const firstEnd = (course.layout.mapExchanges ?? [])[0];
+  const faint = (stop) => firstEnd !== undefined && stop > firstEnd + 1;
+  const alphaFor = (stop) => (faint(stop) ? 0.3 : 1);
   const gapAt = (i) => (i === 0 ? r * 1.35 : i === stops.length - 1 ? finishRadius : r) + line;
   for (let i = 1; i < stops.length; i++) {
     const a = stops[i - 1];
@@ -561,11 +595,13 @@ export function drawPreview(course, canvas, width = 800) {
     if (d <= gapAt(i - 1) + gapAt(i)) continue;
     const ux = (b.x - a.x) / d;
     const uy = (b.y - a.y) / d;
+    g.globalAlpha = alphaFor(i);
     g.beginPath();
     g.moveTo(a.x + ux * gapAt(i - 1), a.y + uy * gapAt(i - 1));
     g.lineTo(b.x - ux * gapAt(i), b.y - uy * gapAt(i));
     g.stroke();
   }
+  g.globalAlpha = 1;
   const angle = Math.atan2((controls[0] ?? finish).y - start.y, (controls[0] ?? finish).x - start.x);
   g.beginPath();
   for (let k = 0; k < 3; k++) {
@@ -581,11 +617,33 @@ export function drawPreview(course, canvas, width = 800) {
   };
   // Rings at least a few pixels large, so the course is easy to see in a small picture.
   const shown = Math.max(r, 9 / scale);
-  controls.forEach((p) => ring(p, shown));
+  controls.forEach((p, i) => {
+    g.globalAlpha = alphaFor(i + 1);
+    ring(p, shown);
+  });
+  // Map exchanges: a finish ring with a start triangle in it, as on the maps.
+  for (const e of course.layout.mapExchanges ?? []) {
+    const p = controls[e];
+    g.globalAlpha = alphaFor(e + 1);
+    const big = Math.max(finishRadius, shown * 1.2);
+    ring(p, big);
+    g.beginPath();
+    for (let k = 0; k < 3; k++) {
+      const a = -Math.PI / 2 + k * 2 * Math.PI / 3;
+      g[k === 0 ? 'moveTo' : 'lineTo'](p.x + Math.cos(a) * big * 0.6, p.y + Math.sin(a) * big * 0.6);
+    }
+    g.closePath();
+    g.stroke();
+  }
+  g.globalAlpha = alphaFor(stops.length - 1);
   ring(finish, Math.max(finishRadius, shown * 1.2));
   ring(finish, Math.max(finishRadius, shown * 1.2) * 0.7);
   g.font = `bold ${Math.round(Math.max(r * 1.4, 22 / scale))}px system-ui, sans-serif`;
   g.textAlign = 'left';
   g.textBaseline = 'bottom';
-  controls.forEach((p, i) => g.fillText(String(i + 1), p.x + shown * 0.8, p.y - shown * 0.8));
+  controls.forEach((p, i) => {
+    g.globalAlpha = alphaFor(i + 1);
+    g.fillText(String(i + 1), p.x + shown * 0.8, p.y - shown * 0.8);
+  });
+  g.globalAlpha = 1;
 }
