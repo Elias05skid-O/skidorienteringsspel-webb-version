@@ -30,6 +30,8 @@ I banvalet öppnar *🎲 Slumpa bana* ett val. *En av banorna* är en riktig tä
 
 *📅 Dagens bana* öppnar tre val: *Dagens sprint*, *Dagens medeldistans* och *Dagens långdistans*. De är samma för alla och nya varje dag (`js/dailyCourse.js`).
 
+Under Internationella 2027 finns *Förberedelser Lillehammer VM*. Den har ingen egen bana: banvalet visar Sprint, Medeldistans och Långdistans, och varje klick lägger en ny bana på Lillehammers spårsystem runt Birkebeineren skistadion. Kartan och spåren kommer från arrangörens OCAD-fil (`mapOnly` i katalogen, se Mac-projektets `tools/ocad/README.md`).
+
 Banorna som spelet lägger efterliknar de riktiga banorna i spelet (`KINDS`):
 
 | Distans | Fågelvägen | Kontroller | Inlopp (vanligt) | Kartor |
@@ -42,7 +44,14 @@ Måtten kommer från de 28 riktiga banorna i spelet: längd, antal kontroller, a
 
 Kartan väljs bland tävlingar av samma slag först. Den måste ha ett tillräckligt stort spårnät, och dagens banor går igenom kartorna i en blandad ordning. Den tryckta banan tas bort från kartbilden (`js/eraseWorker.js`). Start och mål är tävlingens.
 
-Kontrollerna sätts i spårkorsningar, och spelet provar 60 banor och behåller den bästa. Det här räknas som bra:
+Kontrollerna sätts i spårkorsningar som klarar en hård kontroll, så att ingen kontroll hamnar ute i ingenstans:
+- bara riktiga spår räknas: en bit av spårnätet där under 85 % ligger på spår på kartan (en gissad förbindelse över öppen mark) tas bort
+- minst tre spår som är minst 15 m långa möts i korsningen
+- korsningen hänger ihop med starten och målet över spår (inte en lös spårbit ute i terrängen)
+- det finns minst 450 m spår inom 120 m runt kontrollen
+- kontrollen ligger en bit in från kartans kant
+
+Spelet provar 60 banor och behåller den bästa. Det här räknas som bra:
 - korta, mellanlånga och långa sträckor om vartannat, där långdistansen har fler långa
 - vägval, alltså två ungefär lika snabba vägar med backarna inräknade
 - ingen kontroll på eller vid en annan sträcka
@@ -51,7 +60,7 @@ Kontrollerna sätts i spårkorsningar, och spelet provar 60 banor och behåller 
 - få korsande sträckor
 - att banan sprids över kartan
 
-Id:t räcker för att alla i ett rum ska få samma bana: `dagens-sprint-ÅÅÅÅ-MM-DD` eller `slump-medel-<tal>`.
+Id:t räcker för att alla i ett rum ska få samma bana: `dagens-sprint-ÅÅÅÅ-MM-DD`, `slump-medel-<tal>` eller `slump-lang-<tal>@<kartans id>` (en ny bana på en viss karta, som Lillehammer).
 
 **Spårhjälp** (alla lägen där man genar: fri åkning, Xbox-läget och på håll): står man på ett spår och styr ungefär åt spårets håll (inom 40°) följer man spåret – och fortsätter följa det så länge man styr inom 60° från det –, även i kurvor och åt det håll spaken pekar i korsningar. Styr man tydligt åt ett annat håll lämnar man spåret. Klickar man på kartan går man rakt dit. Se `js/trailAssist.js`.
 

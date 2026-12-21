@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS } from './online/protocol.js';
 import { GAME_SPEEDS } from './gameSpeed.js';
 import { MAX_PADS } from './gamepads.js';
 import { loadCatalog, loadCourse } from './course.js';
-import { dailyId, randomId, generatedTitle, baseCourseOf, drawPreview, KINDS } from './dailyCourse.js';
+import { dailyId, randomId, generatedTitle, baseCourseOf, drawPreview, KINDS, mapName } from './dailyCourse.js';
 import { showHelp, isNewPlayer } from './help.js';
 import { isTopplistaCourse, topplista, saveRun, routeOf, currentPlayer, friendAsks } from './topplista.js';
 import { startRace, SkiingMode, isTouchDevice } from './race.js';
@@ -184,7 +184,8 @@ async function showCourses(kind) {
   const firstCategory = categories.find((c) => c.years.length > 0) ?? categories[0];
   // Slumpa bana: any course of all, chosen as if clicked through the lists.
   const allCourses = categories.flatMap((category) => category.years.flatMap((year) => year.events.flatMap((event) =>
-    event.classes.flatMap((cls) => cls.courses.map((course) => ({ category, year, event, cls, course }))))));
+    event.classes.flatMap((cls) => cls.courses.filter((course) => !course.mapOnly)
+      .map((course) => ({ category, year, event, cls, course }))))));
   const choose = (pick) => {
     if (!pick) return;
     Object.assign(chosen, { category: pick.category.key, year: pick.year.year, event: pick.event.title,
@@ -270,7 +271,12 @@ async function showCourses(kind) {
       button.disabled = !available;
       return button;
     }));
+    // A map with no course of its own (Förberedelser Lillehammer VM): a new course of the kind chosen, each time.
+    const mapOnly = cls?.courses.find((c) => c.mapOnly);
     fill(lists.course, !cls ? [empty(event ? 'Inga banor för klassen.' : 'Välj en tävling först.')]
+      : mapOnly ? Object.values(KINDS).map((k) => option(`<b>${k.title}</b><small>ny bana varje gång</small>`,
+        chosen.made?.startsWith(`slump-${k.key}-`) && chosen.made.endsWith(`@${mapOnly.id}`),
+        () => chooseMade(randomId(k.key, mapOnly.id)), true))
       : cls.courses.map((c) => option(`<b>${escapeHtml(c.distance)}</b><small>${escapeHtml(c.roundAndDate)}</small>`,
         c.id === chosen.courseId, () => {
           chosen.courseId = c.id;
@@ -280,7 +286,7 @@ async function showCourses(kind) {
     lists.category.parentElement.querySelectorAll('[data-list] button').forEach((b) => {
       b.addEventListener('click', () => { chosen.made = null; }, { capture: true });
     });
-    if (chosen.made) lists.course.querySelectorAll('.selected').forEach((b) => b.classList.remove('selected'));
+    if (chosen.made && !mapOnly) lists.course.querySelectorAll('.selected').forEach((b) => b.classList.remove('selected'));
     if (chosen.made) {
       showMade(chosen.made);
       return;
@@ -300,7 +306,11 @@ async function showCourses(kind) {
     } else {
       img.hidden = true;
     }
-    startArea.querySelectorAll('[data-start]').forEach((b) => { b.disabled = !course; });
+    startArea.querySelectorAll('[data-start]').forEach((b) => { b.disabled = !course || Boolean(course.mapOnly); });
+    if (course?.mapOnly) {
+      app.querySelector('.preview-title').textContent = mapName(course);
+      app.querySelector('.preview-subtitle').textContent = 'Välj sprint, medeldistans eller långdistans – spelet lägger en ny bana på spårsystemet varje gång.';
+    }
   }
 
   /** Dagens bana in the preview: its map and course once they are made. */
@@ -325,7 +335,7 @@ async function showCourses(kind) {
     Promise.all([baseCourseOf(id), loadCourse(id)]).then(([base, course]) => {
       if (chosen.made !== id) return;
       const maps = course.layout.mapExchanges.length + 1;
-      subtitle.textContent = `Ny bana på kartan från ${base.name} · ${course.layout.controls.length} kontroller${
+      subtitle.textContent = `Ny bana på kartan från ${mapName(base)} · ${course.layout.controls.length} kontroller${
         maps > 1 ? ` · ${maps} kartor, en i taget` : ''}`;
       drawPreview(course, canvas);
       canvas.hidden = false;

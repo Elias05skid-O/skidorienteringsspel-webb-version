@@ -6,7 +6,8 @@
 // race on that map had them.
 //
 // The id says it all, so that everyone in a room gets the same course: "dagens-sprint-2026-12-21" (that day's
-// sprint) or "slump-medel-1a2b3c4d" (a course made from that number).
+// sprint), "slump-medel-1a2b3c4d" (a course made from that number) or "slump-lang-1a2b3c4d@<course id>" (made
+// on that course's map, such as a map with no course of its own: mapOnly in the catalog).
 import { loadCatalog, loadCourse, TrailType } from './course.js';
 
 /**
@@ -39,6 +40,15 @@ const MONTHS = ['januari', 'februari', 'mars', 'april', 'maj', 'juni', 'juli', '
 
 /** How many courses are tried; the best one is kept. */
 const ATTEMPTS = 60;
+/** An edge of the map's trail network is a real trail when this share of it lies on trail on the map… */
+const ON_TRAIL = 0.85;
+/** …and it is at least this long (meters). */
+const MIN_EDGE_METERS = 4;
+/** A control's junction needs three trails at least this long (meters) meeting there. */
+const JUNCTION_EDGE_METERS = 15;
+/** …and at least AROUND_METERS of trail within AROUND_RADIUS meters: not a lonely junction out in the terrain. */
+const AROUND_RADIUS = 120;
+const AROUND_METERS = 450;
 /** How many of the next controls that look good are looked at closely at each step. */
 const CLOSE_LOOK = 12;
 
@@ -49,10 +59,11 @@ export function dailyId(kind, date = new Date()) {
 }
 
 /** The id of a new course made on chance: a kind and a map on chance too. */
-export function randomId() {
+export function randomId(kind = null, baseId = null) {
   const kinds = Object.keys(KINDS);
   const seed = Math.floor(Math.random() * 2 ** 32).toString(16).padStart(8, '0');
-  return `slump-${kinds[Math.floor(Math.random() * kinds.length)]}-${seed}`;
+  const chosen = kind ?? kinds[Math.floor(Math.random() * kinds.length)];
+  return `slump-${chosen}-${seed}${baseId ? `@${baseId}` : ''}`;
 }
 
 export function isGeneratedId(id) {
@@ -66,13 +77,15 @@ function parseId(id) {
     const [y, m, d] = rest.split('-').map(Number);
     return { daily: true, kind: KINDS[kind], day: Math.floor(Date.UTC(y, m - 1, d) / DAY_MS), month: m, date: d };
   }
-  return { daily: false, kind: KINDS[kind], seed: parseInt(rest, 16) >>> 0 };
+  const [seed, base] = rest.split('@');
+  return { daily: false, kind: KINDS[kind], seed: parseInt(seed, 16) >>> 0, base: base ?? null };
 }
 
 /** The title shown for a generated course, as "Dagens sprint · 21 december" or "Slumpad långdistans". */
 export function generatedTitle(id) {
   const p = parseId(id);
-  return p.daily ? `Dagens ${p.kind.name} · ${p.date} ${MONTHS[p.month - 1]}` : `Slumpad ${p.kind.name}`;
+  if (p.daily) return `Dagens ${p.kind.name} · ${p.date} ${MONTHS[p.month - 1]}`;
+  return p.base ? `Ny ${p.kind.name}` : `Slumpad ${p.kind.name}`;
 }
 
 /**
@@ -85,6 +98,11 @@ export async function baseCourseOf(id) {
   const catalog = await loadCatalog();
   const all = catalog.categories.flatMap((category) => category.years.flatMap((year) => year.events.flatMap(
     (event) => event.classes.flatMap((cls) => cls.courses))));
+  if (p.base) {
+    const chosen = all.find((c) => c.id === p.base);
+    if (!chosen) throw new Error(`Hittar inte kartan ${p.base}`);
+    return chosen;
+  }
   const rank = (c) => p.kind.maps.indexOf(c.distance);
   const pool = all.filter((c) => rank(c) >= 0).sort((a, b) => (a.id < b.id ? -1 : 1));
   if (pool.length === 0) throw new Error('Det finns inga kartor att lägga en bana på');
@@ -107,6 +125,11 @@ export async function baseCourseOf(id) {
 }
 
 /** How large the trail network is, corner to corner, in km. */
+/** What to call the map a course is laid on: the race it is from, or for a map with no course its event. */
+export function mapName(info) {
+  return info.mapOnly ? info.name.replace(/^.*? – /, '').replace(/ #\d+.*$/, '') : info.name;
+}
+
 function mapKm(course) {
   const xs = course.graph.nodes.map((n) => n.x);
   const ys = course.graph.nodes.map((n) => n.y);
@@ -123,7 +146,7 @@ export async function loadGenerated(id) {
   const course = Object.create(base);
   course.id = id;
   course.name = generatedTitle(id);
-  course.subtitle = `Ny bana på kartan från ${base.name}`;
+  course.subtitle = `Ny bana på kartan från ${mapName(baseInfo)}`;
   course.layout = layout;
   course.map = await erasedCopy(base.map);
   let detail = null;
@@ -212,8 +235,12 @@ class Planner {
     // counted, and the start and finish joined to the nearest trail.
     this.adjacent = Array.from({ length: n + 2 }, () => []);
     this.edgeLength = [];
-    graph.edges.forEach((edge) => {
-      if (edge.from === edge.to) return;
+    // Only real trails count: the map reading can join trail ends across open ground, or take other green
+    // lines for trails. An edge is kept when nearly all of it lies on trail (see onTrail).
+    this.good = graph.edges.map((edge) => edge.from !== edge.to && edge.points.length >= 2
+      && edge.length * this.mpp >= MIN_EDGE_METERS && this.onTrail(edge) >= ON_TRAIL);
+    graph.edges.forEach((edge, i) => {
+      if (!this.good[i]) return;
       const [forward, backward] = this.edgeTimes(edge);
       this.join(edge.from, edge.to, forward, backward, edge.length * this.mpp);
     });
@@ -221,7 +248,7 @@ class Planner {
     this.finish = n + 1;
     this.nodes.push({ ...course.layout.start }, { ...course.layout.finish });
     for (const [node, p] of [[this.start, course.layout.start], [this.finish, course.layout.finish]]) {
-      const near = graph.nearest(p);
+      const near = this.nearestGood(p);
       if (!near) continue;
       const edge = graph.edge(near.edge);
       const [forward, backward] = this.edgeTimes(edge);
@@ -231,18 +258,49 @@ class Planner {
       this.join(node, edge.to, off + forward * (1 - share), off + backward * (1 - share),
         (edge.length - near.distance) * this.mpp);
     }
+    // Controls at junctions of three real trails or more, each of them a real stretch and not a crumb, in the
+    // network joined to the start and finish (not a piece of trail on its own out in the terrain), with trail
+    // all round (not at the far end of the network), and a little in from the edges of the map.
     const degree = new Array(n).fill(0);
-    graph.edges.forEach((e) => {
+    graph.edges.forEach((e, i) => {
+      if (!this.good[i] || e.length * this.mpp < JUNCTION_EDGE_METERS) return;
       degree[e.from]++;
       degree[e.to]++;
     });
-    // Controls at junctions of three trails or more, a little in from the edges of the map.
+    // The network the start is on; if the start is on a small piece of its own, the largest network.
+    let reached = this.reachable(this.start);
+    const inNetwork = (seen) => seen.reduce((sum, v, i) => sum + (v && i < n && degree[i] > 0 ? 1 : 0), 0);
+    const all = degree.filter((d) => d > 0).length;
+    if (inNetwork(reached) < all * 0.3) {
+      const done = new Uint8Array(n + 2);
+      for (let i = 0; i < n; i++) {
+        if (done[i] || degree[i] === 0) continue;
+        const seen = this.reachable(i);
+        seen.forEach((v, j) => { if (v) done[j] = 1; });
+        if (inNetwork(seen) > inNetwork(reached)) reached = seen;
+      }
+      // Join the start and the finish straight to the nearest junction of that network, off the trails.
+      const offSpeed = course.speedKmh(TrailType.NONE, 0) / 3.6;
+      for (const node of [this.start, this.finish]) {
+        if (reached[node]) continue;
+        let near = -1;
+        for (let i = 0; i < n; i++) {
+          if (reached[i] && degree[i] > 0 && (near < 0 || this.meters(this.nodes[i], this.nodes[node]) < this.meters(this.nodes[near], this.nodes[node]))) near = i;
+        }
+        if (near < 0) continue;
+        const meters = this.meters(this.nodes[near], this.nodes[node]);
+        this.join(node, near, meters / offSpeed, meters / offSpeed, meters);
+        reached[node] = 1;
+      }
+    }
     const margin = this.radius * 3;
     this.candidates = [];
     for (let i = 0; i < n; i++) {
       const p = this.nodes[i];
-      if (degree[i] < 3) continue;
+      if (degree[i] < 3 || !reached[i]) continue;
       if (p.x < margin || p.y < margin || p.x > course.width - margin || p.y > course.height - margin) continue;
+      if (!this.onTrailAt(p)) continue;
+      if (this.trailAround(p) < AROUND_METERS) continue;
       this.candidates.push(i);
     }
     this.trees = new Map();
@@ -251,6 +309,82 @@ class Planner {
 
   meters(a, b) {
     return Math.hypot(a.x - b.x, a.y - b.y) * this.mpp;
+  }
+
+  /** The share of an edge's points that lie on a trail on the map (a pixel off counts, for the line's width). */
+  onTrail(edge) {
+    let on = 0;
+    for (const p of edge.points) if (this.onTrailAt(p)) on++;
+    return on / edge.points.length;
+  }
+
+  onTrailAt(p) {
+    const c = this.course;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) if (c.trailAt(p.x + dx, p.y + dy) !== TrailType.NONE) return true;
+    }
+    return false;
+  }
+
+  /** Meters of real trail within AROUND_RADIUS of a place: low at a lonely junction out in the terrain. */
+  trailAround(p) {
+    const reach = AROUND_RADIUS / this.mpp;
+    if (!this.trailGrid) {
+      // The pieces of real trail, in squares as large as the reach, so only the nine round a place are looked at.
+      this.trailGrid = new Map();
+      this.course.graph.edges.forEach((edge, i) => {
+        if (!this.good[i]) return;
+        const pts = edge.points;
+        for (let k = 1; k < pts.length; k++) {
+          const key = `${Math.floor(pts[k].x / reach)},${Math.floor(pts[k].y / reach)}`;
+          if (!this.trailGrid.has(key)) this.trailGrid.set(key, []);
+          this.trailGrid.get(key).push(pts[k].x, pts[k].y, Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y));
+        }
+      });
+    }
+    const cx = Math.floor(p.x / reach);
+    const cy = Math.floor(p.y / reach);
+    let pixels = 0;
+    for (let gy = cy - 1; gy <= cy + 1; gy++) {
+      for (let gx = cx - 1; gx <= cx + 1; gx++) {
+        const cell = this.trailGrid.get(`${gx},${gy}`);
+        if (!cell) continue;
+        for (let k = 0; k < cell.length; k += 3) {
+          if (Math.hypot(cell[k] - p.x, cell[k + 1] - p.y) <= reach) pixels += cell[k + 2];
+        }
+      }
+    }
+    return pixels * this.mpp;
+  }
+
+  /** The nearest place on a real trail: { edge, distance, gap } as TrailGraph.nearest. */
+  nearestGood(p) {
+    let best = null;
+    this.course.graph.edges.forEach((edge, e) => {
+      if (!this.good[e]) return;
+      const distance = edge.project(p, 0, Infinity);
+      const q = edge.pointAt(distance);
+      const gap = Math.hypot(q.x - p.x, q.y - p.y);
+      if (best === null || gap < best.gap) best = { edge: e, distance, gap };
+    });
+    return best ?? this.course.graph.nearest(p);
+  }
+
+  /** Which nodes can be reached from a node on the real trails. */
+  reachable(from) {
+    const seen = new Uint8Array(this.adjacent.length);
+    const todo = [from];
+    seen[from] = 1;
+    while (todo.length) {
+      const a = todo.pop();
+      for (const { to } of this.adjacent[a]) {
+        if (!seen[to]) {
+          seen[to] = 1;
+          todo.push(to);
+        }
+      }
+    }
+    return seen;
   }
 
   join(a, b, forward, backward, length) {
@@ -273,8 +407,9 @@ class Planner {
       const meters = Math.hypot(b.x - a.x, b.y - a.y) * this.mpp;
       if (meters === 0) continue;
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      // A bit off the trail line is still the trail; where an edge really leaves the trails it is slow.
       let trail = c.trailAt(mid.x, mid.y);
-      if (trail === TrailType.NONE) trail = TrailType.NARROW;
+      if (trail === TrailType.NONE && this.onTrailAt(mid)) trail = TrailType.NARROW;
       const rise = c.elevation ? c.heightAt(b.x, b.y) - c.heightAt(a.x, a.y) : NaN;
       const grade = Number.isFinite(rise) ? Math.max(-12, Math.min(12, rise / meters * 100)) : 0;
       forward += meters / (c.speedKmh(trail, grade) / 3.6);
