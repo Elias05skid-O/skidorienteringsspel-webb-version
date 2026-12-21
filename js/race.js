@@ -109,10 +109,11 @@ export function startRace(root, course, mode, ergBoost, onBack) {
  * @param root the element to fill
  * @param course the loaded course
  * @param player { name, color: [r, g, b], padName, pad: a GamepadPlayer }
+ * @param options more race options, such as speedFactor, onPunch and spares (see Race)
  * @returns the race, with waitAtStart(), go(), setPaused(), status(), showOthers(), setHelp() and close()
  */
-export function startPlayerRace(root, course, player) {
-  return new Race(root, course, SkiingMode.FREE, null, () => {}, { player, managed: true, color: player.color,
+export function startPlayerRace(root, course, player, options = {}) {
+  return new Race(root, course, SkiingMode.FREE, null, () => {}, { ...options, player, managed: true, color: player.color,
     resultHint: 'Vänta på de andra  ·  ☰ = meny' });
 }
 

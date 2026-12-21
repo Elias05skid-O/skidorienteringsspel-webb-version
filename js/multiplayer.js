@@ -7,6 +7,9 @@ import { startPlayerRace } from './race.js';
 import { PLAYER_COLORS, cssColor as css } from './playerColors.js';
 import { escapeHtml } from './format.js';
 import { leaderboard, showLeaderboard } from './leaderboard.js';
+import { PadGadgets, GADGET_HELP, chooseGadgetPlaces } from './padGadgets.js';
+import { gameSpeed } from './gameSpeed.js';
+import { DEFAULT_SETTINGS } from './online/protocol.js';
 
 
 /** What the controller does in the race. */
@@ -30,9 +33,10 @@ const now = () => performance.now() / 1000;
  * @param earlier the controllers (indexes) that joined last time: joined again if still connected
  * @param onStart called with the players: [{ number, index, padName, color }]
  * @param onBack called when going back
+ * @param settings { gadgets, speed, mirror } as chosen with the course, shown here
  * @returns a function that stops the screen
  */
-export function showLobby(app, courseName, earlier, onStart, onBack) {
+export function showLobby(app, courseName, earlier, onStart, onBack, settings = DEFAULT_SETTINGS) {
   const joined = [];
   const names = new Map();
   const held = new Map();
@@ -56,7 +60,8 @@ export function showLobby(app, courseName, earlier, onStart, onBack) {
         tillbaka hit och tryck på en knapp på kontrollen – webbläsaren visar en kontroll först när en knapp har
         tryckts. Nästa gång räcker det att trycka på Xbox-knappen.</div>
       <div class="lobby-rules"><b>Fri åkning, alla med samma fart.</b> Alla startar samtidigt.<br>
-        ${CONTROLLER_HELP.join('  ·  ')}</div>
+        ${escapeHtml(settingsText(settings))}<br>
+        ${helpFor(settings).join('  ·  ')}</div>
       <div class="lobby-buttons">
         <button class="btn" data-action="back">← Tillbaka</button>
         <button class="btn primary" data-action="start">Starta</button>
@@ -144,14 +149,26 @@ export function showLobby(app, courseName, earlier, onStart, onBack) {
  * @param players from showLobby
  * @param onNewCourse called when the players choose another course in the menu
  * @param onQuit called when the players end the game in the menu
+ * @param settings { gadgets, speed, mirror }: the course is already mirrored if so
  * @returns a function that stops the race
  */
-export function startMultiplayer(app, course, players, onNewCourse, onQuit) {
-  return new MultiplayerRace(app, course, players, onNewCourse, onQuit).stop;
+export function startMultiplayer(app, course, players, onNewCourse, onQuit, settings = DEFAULT_SETTINGS) {
+  return new MultiplayerRace(app, course, players, onNewCourse, onQuit, settings).stop;
+}
+
+/** The settings in words, as in the waiting room of a room. */
+function settingsText(settings) {
+  return [settings.gadgets ? 'Med prylar' : 'Utan prylar', `${gameSpeed(settings.speed).name} fart`,
+    ...(settings.mirror ? ['Spegelvänd karta'] : [])].join(' · ');
+}
+
+/** The controller help, with the gadget buttons when playing with gadgets. */
+function helpFor(settings) {
+  return settings.gadgets ? [...CONTROLLER_HELP.slice(0, -1), ...GADGET_HELP, CONTROLLER_HELP.at(-1)] : CONTROLLER_HELP;
 }
 
 class MultiplayerRace {
-  constructor(app, course, players, onNewCourse, onQuit) {
+  constructor(app, course, players, onNewCourse, onQuit, settings) {
     this.players = players;
     this.controlCount = course.layout.controls.length;
     this.onNewCourse = onNewCourse;
@@ -175,7 +192,7 @@ class MultiplayerRace {
         </header>
         <div class="multi-grid players-${count}">
           ${players.map(() => '<div class="multi-part"></div>').join('')}
-          ${count > 1 && count % 2 === 1 ? `<div class="multi-help"><b>Kontrollen</b><br><br>${CONTROLLER_HELP.join('<br>')}</div>` : ''}
+          ${count > 1 && count % 2 === 1 ? `<div class="multi-help"><b>Kontrollen</b><br><br>${helpFor(settings).join('<br>')}<br><br><small>${escapeHtml(settingsText(settings))}</small></div>` : ''}
         </div>
         <div class="multi-menu hidden"><div class="menu-card"><h2>Meny</h2><div class="menu-options"></div>
           <div class="muted menu-hint">${MENU_HINT}</div></div></div>
@@ -188,21 +205,34 @@ class MultiplayerRace {
     app.querySelector('[data-action=menu]').addEventListener('click', () => this.toggleMenu());
     this.pads = players.map((p) => new GamepadPlayer(p.index));
     const parts = [...app.querySelectorAll('.multi-part')];
+    const places = settings.gadgets ? chooseGadgetPlaces(course) : null;
+    this.gadgets = places ? new PadGadgets(course, players, places, parts) : null;
+    const gadgets = this.gadgets;
     this.races = players.map((p, i) => startPlayerRace(parts[i], course,
-      { name: `Spelare ${p.number}`, color: p.color, padName: p.padName, pad: this.pads[i] }));
+      { name: `Spelare ${p.number}`, color: p.color, padName: p.padName, pad: this.pads[i] },
+      { speedFactor: gameSpeed(settings.speed).factor,
+        ...(gadgets ? {
+          highlightControls: places.gadgetControls,
+          spares: places.spares,
+          onPunch: (index) => gadgets.punched(i, index),
+          trailOverride: (at, trail) => gadgets.trailAt(i, at, trail),
+        } : {}) }));
+    this.gadgets?.setRaces(this.races);
     this.connected = players.map(() => true);
-    this.skiingHelp = CONTROLLER_HELP.join('  ·  ');
+    this.skiingHelp = helpFor(settings).join('  ·  ');
     this.onKey = (e) => this.key(e);
     window.addEventListener('keydown', this.onKey);
     this.races.forEach((r) => r.waitAtStart());
     this.startCountdown();
     this.frame = requestAnimationFrame(() => this.tick());
+    if (new URLSearchParams(location.search).has('test')) window.multi = this;
   }
 
   close() {
     this.running = false;
     cancelAnimationFrame(this.frame);
     window.removeEventListener('keydown', this.onKey);
+    this.gadgets?.close();
     this.races.forEach((r) => r.close());
   }
 
@@ -219,6 +249,7 @@ class MultiplayerRace {
   /** Everyone back to the start, to wait until someone presses a button. */
   waitForButton() {
     this.races.forEach((r) => r.waitAtStart());
+    this.gadgets?.reset();
     this.pads.forEach((p) => { p.gated = true; });
     this.phase = 'waiting';
     this.shownBoard = '';
@@ -277,6 +308,7 @@ class MultiplayerRace {
       else if (this.phase === 'racing' && now() - this.startTime > GO_SHOWN_SECONDS) this.updateLeaderboard();
       this.showOthers();
     }
+    this.gadgets?.update(this.pads, this.phase === 'racing' && !this.menuOpen);
     this.frame = requestAnimationFrame(() => this.tick());
   }
 

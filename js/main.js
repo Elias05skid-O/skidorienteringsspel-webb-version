@@ -5,6 +5,7 @@ import { MAX_PADS } from './gamepads.js';
 import { loadCatalog, loadCourse } from './course.js';
 import { startRace, SkiingMode, isTouchDevice } from './race.js';
 import { showLobby, startMultiplayer } from './multiplayer.js';
+import { mirrorCourse } from './mirror.js';
 import { showRemoteStart } from './online/onlineFlow.js';
 import { bluetooth, ErgState, BOOST_STEPS, describeBoost, isDemo } from './erg.js';
 import { escapeHtml, paceText } from './format.js';
@@ -16,6 +17,8 @@ let stopCurrent = null;
 const chosen = { category: null, year: null, event: null, className: null, courseId: null, boost: 0 };
 /** The game controllers that joined the last race with several players, so they join again. */
 let lastPads = [];
+/** The settings last chosen for several players with controllers (gadgets, game speed, mirrored map). */
+let padSettings = { ...DEFAULT_SETTINGS };
 /**
  * The course list for a room (Spela flera på håll): onChosen(courseId, settings) when chosen, onBack, the
  * button's text, and the settings last chosen (gadgets, game speed, mirrored map: see DEFAULT_SETTINGS).
@@ -257,15 +260,18 @@ async function showCourses(kind) {
   }
 
   function buildPadsButton(area) {
-    area.innerHTML = `<button class="btn primary wide mode" data-start="pads">
+    area.innerHTML = `${settingsRows()}
+      <button class="btn primary wide mode" data-start="pads">
       <b>Anslut kontroller →</b><small>fri åkning, 1–${MAX_PADS} Xbox-kontroller</small></button>`;
+    bindSettings(area, () => padSettings, (settings) => { padSettings = settings; });
     area.querySelector('[data-start]').addEventListener('click', () => {
-      if (chosen.courseId) playTogether(chosen.courseId);
+      if (chosen.courseId) playTogether(chosen.courseId, { ...padSettings });
     });
   }
 
-  function buildRoomButton(area) {
-    area.innerHTML = `
+  /** The rows of buttons for gadgets, game speed and mirrored map. */
+  function settingsRows() {
+    return `
       <div class="gadget-choice" data-setting="gadgets">
         <button class="btn" data-value="false"><b>Utan prylar</b><small>bara åkning</small></button>
         <button class="btn" data-value="true"><b>Med prylar</b><small>boost och prylar vid kontrollerna</small></button>
@@ -276,23 +282,31 @@ async function showCourses(kind) {
       <div class="gadget-choice" data-setting="mirror">
         <button class="btn" data-value="false"><b>Vanlig karta</b><small>som den är</small></button>
         <button class="btn" data-value="true"><b>Spegelvänd</b><small>vänster blir höger</small></button>
-      </div>
-      <button class="btn primary wide mode" data-start="room">
-        <b>${escapeHtml(roomChoice.buttonText)}</b><small>fri åkning, alla med samma fart</small></button>`;
-    // Each setting is a row of buttons; the chosen one is marked.
+      </div>`;
+  }
+
+  /** Each setting is a row of buttons; the chosen one is marked. get/set: the settings now, and new ones. */
+  function bindSettings(area, get, set) {
     const valueOf = (setting, text) => (setting === 'speed' ? text : text === 'true');
     const showSettings = () => area.querySelectorAll('[data-setting]').forEach((row) => {
       row.querySelectorAll('[data-value]').forEach((b) => {
-        b.classList.toggle('chosen', valueOf(row.dataset.setting, b.dataset.value) === roomChoice.settings[row.dataset.setting]);
+        b.classList.toggle('chosen', valueOf(row.dataset.setting, b.dataset.value) === get()[row.dataset.setting]);
       });
     });
     area.querySelectorAll('[data-setting]').forEach((row) => row.querySelectorAll('[data-value]').forEach((b) => {
       b.addEventListener('click', () => {
-        roomChoice.settings = { ...roomChoice.settings, [row.dataset.setting]: valueOf(row.dataset.setting, b.dataset.value) };
+        set({ ...get(), [row.dataset.setting]: valueOf(row.dataset.setting, b.dataset.value) });
         showSettings();
       });
     }));
     showSettings();
+  }
+
+  function buildRoomButton(area) {
+    area.innerHTML = `${settingsRows()}
+      <button class="btn primary wide mode" data-start="room">
+        <b>${escapeHtml(roomChoice.buttonText)}</b><small>fri åkning, alla med samma fart</small></button>`;
+    bindSettings(area, () => roomChoice.settings, (settings) => { roomChoice.settings = settings; });
     area.querySelector('[data-start]').addEventListener('click', () => {
       if (chosen.courseId) roomChoice.onChosen?.(chosen.courseId, { ...roomChoice.settings });
     });
@@ -403,7 +417,7 @@ async function play(courseId, mode, ergBoost, back) {
 }
 
 /** Several players with game controllers: first they join, then the race in a split screen. */
-async function playTogether(courseId) {
+async function playTogether(courseId, settings = DEFAULT_SETTINGS) {
   show('<main class="loading"><div>Läser in kartan …</div><div class="spinner"></div></main>');
   let course;
   try {
@@ -413,11 +427,12 @@ async function playTogether(courseId) {
     return;
   }
   show('');
+  const raceCourse = settings.mirror ? mirrorCourse(course) : course;
   stopCurrent = showLobby(app, course.name, lastPads, (players) => {
     lastPads = players.map((p) => p.index);
     show('');
-    stopCurrent = startMultiplayer(app, course, players, () => showCourses('pads'), showStart);
-  }, () => showCourses('pads'));
+    stopCurrent = startMultiplayer(app, raceCourse, players, () => showCourses('pads'), showStart, settings);
+  }, () => showCourses('pads'), settings);
 }
 
 function showProblem(title, error, back) {

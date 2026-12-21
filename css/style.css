@@ -551,3 +551,36 @@ h1, h2, h3 { margin: 0; }
 .multi-grid.players-5 .info, .multi-grid.players-6 .info, .multi-grid.players-7 .info, .multi-grid.players-8 .info {
   transform: scale(0.72); transform-origin: top left;
 }
+
+/* Gadgets with game controllers: a small field in each player's part of the split screen */
+.pad-gadgets { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.pad-gadget-row { position: absolute; right: 16px; bottom: 16px; display: flex; gap: 12px; align-items: center; }
+.pad-gadget-slot, .pad-push {
+  position: relative; width: 52px; height: 52px; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; background: rgba(255, 255, 255, 0.92); border: 2px solid var(--border);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+}
+.pad-gadget-slot { border-radius: 14px; font-size: 30px; }
+.pad-gadget-slot:not(.empty) { border-color: rgb(230, 135, 20); animation: pulse 0.7s ease-in-out infinite alternate; }
+.pad-gadget-slot.empty { opacity: 0.6; }
+.pad-gadget-slot small, .pad-push small {
+  position: absolute; right: -6px; bottom: -6px; font-size: 11px; font-weight: 800; color: #fff; border-radius: 50%;
+  width: 18px; height: 18px; display: flex; align-items: center; justify-content: center;
+}
+.pad-gadget-slot small { background: rgb(30, 100, 200); }
+.pad-push small { background: rgb(220, 170, 0); }
+.pad-push { border-radius: 50%; opacity: 0.45; filter: grayscale(1); }
+.pad-push span { font-size: 22px; line-height: 1; }
+.pad-push b { font-size: 9px; color: rgb(170, 40, 40); }
+.pad-push.near { opacity: 1; filter: none; border-color: rgb(200, 50, 50); }
+.pad-push.steal b { color: rgb(30, 110, 60); }
+.pad-push.steal.near { border-color: rgb(30, 140, 70); }
+.pad-gadget-active {
+  position: absolute; right: 16px; bottom: 80px; white-space: nowrap; background: rgba(20, 40, 70, 0.88); color: #fff; font-weight: 700; padding: 3px 9px;
+  border-radius: 10px; font-size: 13px;
+}
+.pad-gadget-active.hidden, .pad-notice.hidden { display: none; }
+.pad-notice {
+  position: absolute; left: 50%; top: 40%; transform: translateX(-50%); background: rgba(20, 40, 70, 0.88); color: #fff; padding: 7px 12px; border-radius: var(--radius);
+  font-size: 15px; font-weight: 700; text-align: center; max-width: 340px;
+}
