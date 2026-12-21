@@ -350,7 +350,7 @@ async function showCourses(kind) {
     topplistaBox.innerHTML = `
       <div class="topplista-head"><h3>🏆 Topplista</h3>
         <button class="btn small-button" data-account>${me ? `👤 ${escapeHtml(me.username)}` : '👤 Logga in'}</button></div>
-      <p class="muted">Fri åkning, samma fart för alla (Snabb). ${me ? '' : 'Logga in för att synas för andra.'}</p>
+      <p class="muted">Fri åkning, samma fart för alla. ${me ? '' : 'Logga in för att synas för andra.'}</p>
       ${rows.length ? `<ol class="topplista">${rows.map((r, i) => `
         <li class="${r.mine ? 'mine' : ''} ${r.friend ? 'friend' : ''}"><span class="place">${i + 1}.</span>
           <span class="who">${escapeHtml(r.username)}${r.friend ? ' <span title="Vän">★</span>' : ''}${r.mine && r.username !== 'Du' ? ' (du)' : ''}</span>
@@ -547,7 +547,8 @@ async function play(courseId, mode, ergBoost, back) {
   // Dagens bana: the topplista's race, the same speed for all, the time saved at the finish.
   const options = isTopplistaCourse(courseId) && mode === SkiingMode.FREE && ergBoost == null ? {
     competition: true,
-    speedFactor: GAME_SPEEDS.fast.factor,
+    // The standard speed of the races against others (DEFAULT_SETTINGS).
+    speedFactor: GAME_SPEEDS[DEFAULT_SETTINGS.speed].factor,
     onFinish: (run) => saveRun(courseId, run),
     resultLink: { label: '🏆 Se topplistan', action: back },
   } : {};

@@ -15,7 +15,7 @@ create unique index if not exists profiles_username_lower on public.profiles (lo
 create table if not exists public.friendships (
   requester uuid not null references public.profiles on delete cascade,
   addressee uuid not null references public.profiles on delete cascade,
-  accepted boolean not null default false,
+  accepted booleahn not null default false,
   created_at timestamptz not null default now(),
   primary key (requester, addressee),
   constraint not_self check (requester <> addressee)

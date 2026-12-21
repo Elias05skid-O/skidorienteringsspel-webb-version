@@ -162,8 +162,8 @@ const OTHERS_ALPHA = 0.45;
  *   speedFactor       the game speed, a factor on the normal speed (see gameSpeed.js)
  *   trailOverride (at, trail) → the trail type to ski at, such as a trail made during the race
  *   botShare, botScale how many motionärer there are and how large they are drawn, compared with usual (1)
- *   competition       a race for the topplista (see topplista.js): the speed is the same for everyone and the
- *                     kraft cannot be changed, and the way skied is recorded for watching it again
+ *   competition       a race for the topplista (see topplista.js): the speed is the same for everyone (kraft and
+ *                     tempo cannot be changed, as against others), and the way skied is recorded
  *   onFinish          called at the finish with { seconds, splits, route } (route: see recordRoute); may give
  *                     back a promise of a sentence for the result box
  *   resultLink        { label, action }: one more button in the result box, such as to the topplista
@@ -376,7 +376,7 @@ class Race {
       parts.push('<button class="btn big go" data-touch="pull">Drag</button>');
     }
     // Against others everyone has the same speed: no Fart button.
-    if (!this.erg && !this.managed) {
+    if (!this.erg && !this.managed && !this.competition) {
       parts.push(`<div class="stepper"><span>Fart</span><button class="btn" data-touch="effort-">−</button>
         <b data-value="effort"></b><button class="btn" data-touch="effort+">+</button></div>`);
     }
@@ -601,10 +601,12 @@ class Race {
   }
 
   faster() {
+    if (this.competition) return;
     this.tempoIndex = Math.min(TEMPOS.length - 1, this.tempoIndex + 1);
   }
 
   slower() {
+    if (this.competition) return;
     this.tempoIndex = Math.max(0, this.tempoIndex - 1);
   }
 
@@ -769,7 +771,7 @@ class Race {
 
   tempo() {
     if (this.erg) return 1;
-    if (this.managed) return TEMPOS[DEFAULT_TEMPO_INDEX];
+    if (this.managed || this.competition) return TEMPOS[DEFAULT_TEMPO_INDEX];
     if (this.touch) {
       // Evenly in steps: each 10 % up goes the same share faster, from 2× at 10 % to 16× at 100 %.
       const share = (this.effort - TOUCH_MIN) / (100 - TOUCH_MIN);
@@ -1069,8 +1071,8 @@ class Race {
         ? ['Styr med spaken nere till vänster  ·  ta kontrollerna i ordning',
           'Spaken styr – längre ut går fortare  ·  nyp med två fingrar för att zooma']
         : ['Klicka på kartan dit du vill åka, eller tryck på en piltangent  ·  ta kontrollerna i ordning',
-          'Styr: klicka på kartan eller piltangenterna / W A S D  ·  Q / E fart  ·  + / − tempo  ·  '
-            + 'R börja om  ·  scrolla för zoom'];
+          'Styr: klicka på kartan eller piltangenterna / W A S D  ·  '
+            + (this.competition ? 'samma fart för alla' : 'Q / E fart  ·  + / − tempo') + '  ·  R börja om  ·  scrolla för zoom'];
     }
   }
 
@@ -1625,7 +1627,7 @@ class Race {
       ['speed', `Fart: ${(this.finished ? 0 : this.skier.speedKmh).toFixed(1)} km/h`],
       ['ground', `Underlag: ${this.trail.name}`],
       ['slope', `Lutning: ${grade}`],
-      ['tempo', this.touch && !this.erg ? null : `Tempo: ${this.tempo()}× verklig tid`],
+      ['tempo', (this.touch && !this.erg) || this.competition ? null : `Tempo: ${this.tempo()}× verklig tid`],
       ['source', this.erg ? (this.ergConnected() ? 'Fart från SkiErgen' : 'Ingen SkiErg – fart från drag') : this.course.speeds.source],
     ].filter(([, text]) => text !== null);
     const erg = this.ergText();
@@ -1641,7 +1643,7 @@ class Race {
         <div class="bar"><div class="boost-fill"></div></div></div>`;
     } else if (erg) {
       extra = `<div class="erg-lines"><b>${escapeHtml(erg[0])}</b><b>${escapeHtml(erg[1])}</b></div>`;
-    } else if (this.touch || this.managed) {
+    } else if (this.touch || this.managed || this.competition) {
       // The Fart button at the bottom shows the percent already; against others it cannot be changed.
       extra = '';
     } else {

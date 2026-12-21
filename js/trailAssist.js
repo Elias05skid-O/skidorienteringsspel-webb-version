@@ -21,11 +21,12 @@ const PULL = 0.6;
 /** Aiming is used only when the aim is at most this far from the trail's direction, in degrees. */
 const AIM_DEGREES = 60;
 /**
- * On the wide trails the help is much stronger, so they are easy to follow: it takes the skier from further
- * out, follows when steering further away from the trail's direction, and pulls back to the middle harder.
- * The narrow trails keep the help above.
+ * On the wide trails the help is a little stronger, so they are a little easier to follow than the narrow ones:
+ * it takes the skier from a bit further out, follows when steering a bit further away from the trail's
+ * direction, and pulls back to the middle a bit harder. Steering clearly off still leaves the trail, so one can
+ * cut corners from them. The narrow trails keep the help above.
  */
-const WIDE = { captureMeters: 16, startDegrees: 70, keepDegrees: 88, pull: 1.2 };
+const WIDE = { captureMeters: 10, startDegrees: 52, keepDegrees: 72, pull: 0.85 };
 /** A share of the points along a stretch that must be on wide trail for it to count as wide. */
 const WIDE_SHARE = 0.6;
 

@@ -133,7 +133,7 @@ export async function loadGenerated(id) {
       // The sharper map comes a while after the course; it too is shown once the course print is off it.
       if (!detail && !erasing && base.detail) {
         erasing = true;
-        erasedCopy(base.detail).then((canvas) => { detail = canvas; }).catch(() => {});
+        erasedCopy(base.detail, base.detailScale ?? 2).then((canvas) => { detail = canvas; }).catch(() => {});
       }
       return detail;
     },
@@ -142,7 +142,7 @@ export async function loadGenerated(id) {
 }
 
 /** A copy of an image without the purple course print, worked out in the background. */
-function erasedCopy(image) {
+function erasedCopy(image, reach = 1) {
   const canvas = document.createElement('canvas');
   canvas.width = image.naturalWidth ?? image.width;
   canvas.height = image.naturalHeight ?? image.height;
@@ -160,7 +160,7 @@ function erasedCopy(image) {
       worker.terminate();
       reject(new Error(`Kunde inte ta bort banan från kartan: ${e.message}`));
     };
-    worker.postMessage({ width: canvas.width, height: canvas.height, buffer: data.data.buffer }, [data.data.buffer]);
+    worker.postMessage({ width: canvas.width, height: canvas.height, buffer: data.data.buffer, reach }, [data.data.buffer]);
   });
 }
 

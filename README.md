@@ -114,7 +114,7 @@ Mappen är en vanlig statisk webbplats utan byggsteg: den kan läggas på Netlif
 
 Vid fri åkning (själv, med Xbox-kontroller och på distans) åker motionärer runt på bredspåren (`js/trailBots.js`). I Xbox-läget, där skärmen är delad, är de färre (40 %) och mindre (50 %). De svänger slumpvis i korsningarna och åker 9–15 km/h. Åker man in i en krockar man och står still, längre ju fortare man åkte: 1 s nästan stilla, 3 s i 15 km/h och 5 s från 30 km/h (`BOT_RULES.crashSeconds`). Har man en trasig stav eller skida kan man sno en hel från en motionär med SNO-knappen (Y på kontrollen), med 25 % chans per tryck. Var motionärerna är beror bara på banan och tiden, så alla i ett rum ser dem på samma ställen utan att något skickas.
 
-Spårhjälpen (`js/trailAssist.js`) är mycket starkare på bredspår än på smalspår. Den tar tag på upp till 16 m avstånd, följer även när man styr upp till 70° snett och drar tillbaka till mitten av spåret.
+Spårhjälpen (`js/trailAssist.js`) är lite starkare på bredspår än på smalspår, så att de är lite lättare att följa men lätta att gena ifrån. På bredspår tar den tag på upp till 10 m avstånd (smalspår 7 m), börjar följa när man styr upp till 52° snett (40°), släpper vid 72° (60°) och drar tillbaka till mitten lite hårdare.
 
 ## Inför en förstapersonsvy
 
@@ -140,7 +140,7 @@ länge hjälpen är öppen). Första gången visar startskärmen en gul ruta, *N
 ## Konton, vänner och topplista
 
 Dagens bana har en topplista (`js/topplista.js`). Banan körs bara i Fri åkning, med samma fart för alla
-(Snabb) och fast kraft, och vägen man åker spelas in var 0,5 s. Vid mål sparas tiden. Topplistan under
+(samma som Normal i flerspelarläget), med fast kraft och tempo, och vägen man åker spelas in var 0,5 s. Vid mål sparas tiden. Topplistan under
 kartan visar alla som kört banan, snabbast först. Ens vänner har ★ och ens egen rad är blå.
 *▶ Kolla om* (`js/replay.js`) spelar upp allas snabbaste åkningar samtidigt på kartan, med tid,
 hastighet ×5–×60, zoom och följ en åkare.
@@ -149,3 +149,11 @@ Konton och vänner (`js/account.js`) kräver ett Supabase-projekt, se `supabase/
 `js/onlineConfig.js` är ifylld sparas ens bästa tid bara på den egna enheten.
 
 Motionärerna är färre (en per 550 m bredspår, högst 18) och ritas i 80 % storlek (50 % i Xbox-läget).
+
+## Dåliga kartor förbättras
+
+Är en kartbild grov (ingen finare original­bild finns) gör exporten den skarpare kartan, `map-detail.jpg`, 3 gånger så
+stor i stället för 2, och ger varje ny pixel den närmaste av originalets egna färger runt den (`MapDetail.snap` i
+Mac-spelet). Kartor består av rena färgytor, så kanterna blir rena i stället för suddiga. Det görs alltid,
+för alla banor. Dagens bana suddar bort den tryckta banan även från den skarpare kartan
+(`js/eraseWorker.js`), med de bleka lila kanterna och förbjudna områden.
