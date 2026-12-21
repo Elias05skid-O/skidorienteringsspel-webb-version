@@ -29,6 +29,10 @@ export const SkiingMode = {
 };
 
 const TEMPOS = [1, 2, 4, 8, 16];
+/** Sprints go this much faster than the speeds from the GPX tracks give, in every mode. */
+export const SPRINT_SPEED = 1.05;
+/** A sprint: a real one ("H21 Sprint – …") or one the game made ("Dagens sprint", "Slumpad sprint"). */
+export const isSprint = (course) => /\bsprint\b/i.test(course.name ?? '');
 /** How often, in race seconds, the way skied is recorded in a competition (see recordRoute). */
 export const ROUTE_STEP = 0.5;
 const DEFAULT_TEMPO_INDEX = 2;
@@ -179,15 +183,17 @@ class Race {
     this.player = options.player ?? null;
     this.managed = !!options.managed;
     this.competition = !!options.competition;
+    this.distanceFactor = isSprint(course) ? SPRINT_SPEED : 1;
     this.color = options.color ?? TAIL;
     this.profile = options.profile ?? STANDARD_PROFILE;
     this.effects = new SpeedEffects();
     // Skiing freely, steering roughly along a trail follows it.
     this.trailAssist = mode === SkiingMode.FREE && course.graph?.edges.length
       ? new TrailAssist(course.graph, course.metersPerPixel, course) : null;
-    // Motionärer on the wide trails, to keep away from (trailBots.js); only when skiing freely, where one can
-    // steer round them. Each race has its own, all in the same places at the same time.
-    this.bots = mode === SkiingMode.FREE && options.bots !== false && course.graph?.edges.length
+    // Motionärer on the wide trails, to keep away from (trailBots.js); only against others (with game
+    // controllers or on one's own device), skiing freely, where one can steer round them. Each race has its
+    // own, all in the same places at the same time.
+    this.bots = mode === SkiingMode.FREE && this.managed && options.bots !== false && course.graph?.edges.length
       ? new TrailBots(course, seedOf(course.id), options.botShare ?? 1) : null;
     this.botSeconds = 0;
     this.others = [];
@@ -974,6 +980,7 @@ class Race {
   speed(trail, grade) {
     const slope = Number.isNaN(grade) ? 0 : grade;
     return this.course.speedKmh(trail, slope) * SPEED_FACTOR * (this.options.speedFactor ?? 1) * this.mode.speedFactor
+      * this.distanceFactor
       * this.effort / NORMAL_EFFORT
       * profileFactor(this.profile, trail.key, grade) * this.effects.factor();
   }

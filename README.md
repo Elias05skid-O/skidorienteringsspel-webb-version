@@ -112,7 +112,7 @@ Mappen är en vanlig statisk webbplats utan byggsteg: den kan läggas på Netlif
 
 ## Motionärer och bredspår
 
-Vid fri åkning (själv, med Xbox-kontroller och på distans) åker motionärer runt på bredspåren (`js/trailBots.js`). I Xbox-läget, där skärmen är delad, är de färre (40 %) och mindre (50 %). De svänger slumpvis i korsningarna och åker 9–15 km/h. Åker man in i en krockar man och står still, längre ju fortare man åkte: 1 s nästan stilla, 3 s i 15 km/h och 5 s från 30 km/h (`BOT_RULES.crashSeconds`). Har man en trasig stav eller skida kan man sno en hel från en motionär med SNO-knappen (Y på kontrollen), med 25 % chans per tryck. Var motionärerna är beror bara på banan och tiden, så alla i ett rum ser dem på samma ställen utan att något skickas.
+I flerspelarläget (Xbox-kontroller och på distans) åker motionärer runt på sträckor som är helt bredspår (minst 90 % av punkterna) (`js/trailBots.js`). I Xbox-läget, där skärmen är delad, är de färre (40 %) och mindre (50 %). De svänger slumpvis i korsningarna och åker 9–15 km/h. Åker man in i en krockar man och står still, längre ju fortare man åkte: 1 s nästan stilla, 2 s i 15 km/h och högst 3 s från 30 km/h (`BOT_RULES.crashSeconds`). Har man en trasig stav eller skida kan man sno en hel från en motionär med SNO-knappen (Y på kontrollen), med 25 % chans per tryck. Var motionärerna är beror bara på banan och tiden, så alla i ett rum ser dem på samma ställen utan att något skickas.
 
 Spårhjälpen (`js/trailAssist.js`) är lite starkare på bredspår än på smalspår, så att de är lite lättare att följa men lätta att gena ifrån. På bredspår tar den tag på upp till 10 m avstånd (smalspår 7 m), börjar följa när man styr upp till 52° snett (40°), släpper vid 72° (60°) och drar tillbaka till mitten lite hårdare.
 
@@ -157,3 +157,6 @@ stor i stället för 2, och ger varje ny pixel den närmaste av originalets egna
 Mac-spelet). Kartor består av rena färgytor, så kanterna blir rena i stället för suddiga. Det görs alltid,
 för alla banor. Dagens bana suddar bort den tryckta banan även från den skarpare kartan
 (`js/eraseWorker.js`), med de bleka lila kanterna och förbjudna områden.
+
+Sprintbanor (riktiga och dagens/slumpade sprint) går 5 % fortare överallt, i alla spellägen (`SPRINT_SPEED` i
+`js/race.js`).

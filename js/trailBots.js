@@ -20,7 +20,7 @@ export const BOT_RULES = {
    * A crash holds the racer still for longer the faster they went: least seconds when crawling, most at full
    * speed, and in between in step with the speed (km/h) up to fullKmh.
    */
-  crashSeconds: { least: 1, most: 5, fullKmh: 30 },
+  crashSeconds: { least: 1, most: 3, fullKmh: 30 },
   /** After a crash the same motionär cannot be crashed into again for this many seconds. */
   calmSeconds: 4,
   /** How large they are drawn, compared with a skier (the Xbox mode draws them smaller still). */
@@ -40,7 +40,7 @@ export function crashSecondsAt(kmh) {
 }
 
 /** A share of the points along an edge that must be on wide trail for the edge to count as wide. */
-const WIDE_SHARE = 0.6;
+const WIDE_SHARE = 0.9;
 
 export class TrailBots {
   /**
