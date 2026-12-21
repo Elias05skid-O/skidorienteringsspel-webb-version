@@ -26,13 +26,13 @@ export const GADGETS = [
     id: 'poop',
     symbol: '💩',
     name: 'Bajsa i spåret',
-    description: 'I 7 sekunder lämnar du ett brunt streck efter dig som alla ser. Den som åker in i det får '
+    description: 'I 5 sekunder lämnar du ett brunt streck efter dig som alla ser. Den som åker in i det får '
       + 'halva farten, och det sitter i 3 sekunder efter att man har kommit ur det. Strecket ligger kvar '
       + 'resten av loppet.',
     weight: () => 1,
     use(game) {
-      game.startMarking('poop', 7);
-      game.notify('Du bajsar i spåret i 7 sekunder!');
+      game.startMarking('poop', 5);
+      game.notify('Du bajsar i spåret i 5 sekunder!');
     },
   },
   {
@@ -69,13 +69,13 @@ export const GADGETS = [
     id: 'brake',
     symbol: '🛑',
     name: 'Bromsslada',
-    description: 'I 20 sekunder går du 10 % långsammare, men spåret du åker i förstörs: det blir gult, och för '
+    description: 'I 5 sekunder går du 10 % långsammare, men spåret du åker i förstörs: det blir gult, och för '
       + 'de andra är det som om det inte fanns något spår där – de får genfart.',
     weight: () => 1,
     use(game) {
-      game.addSpeedEffect(0.9, 20, 'Bromsslada');
-      game.startMarking('erased', 20);
-      game.notify('Bromsslada! Du förstör spåret bakom dig i 20 sekunder');
+      game.addSpeedEffect(0.9, 5, 'Bromsslada');
+      game.startMarking('erased', 5);
+      game.notify('Bromsslada! Du förstör spåret bakom dig i 5 sekunder');
     },
   },
   {

@@ -24,7 +24,7 @@ python3 -m http.server 8000
 
 Alla åker ungefär 19 % fortare än banans grundfarter (10 %, 3 % och 5 % till; `SPEED_FACTOR` i `js/race.js`). Lutningen räknas på alla underlag, även när man genar: uppför 12 % går ungefär hälften så fort som på plant, nedför 12 % ungefär 1,5 gånger så fort.
 
-I banvalet slumpar *🎲 Slumpa bana* fram en bana bland alla.
+I banvalet slumpar *🎲 Slumpa bana* fram en bana bland alla. *📅 Dagens bana* och *🗓️ Veckans bana* väljer också en bana på måfå, men samma för alla och bara ny varje dag respektive varje måndag (`courseOfThe` i `js/main.js`).
 
 **Spårhjälp** (alla lägen där man genar: fri åkning, Xbox-läget och på håll): står man på ett spår och styr ungefär åt spårets håll (inom 40°) följer man spåret – och fortsätter följa det så länge man styr inom 60° från det –, även i kurvor och åt det håll spaken pekar i korsningar. Styr man tydligt åt ett annat håll lämnar man spåret. Klickar man på kartan går man rakt dit. Se `js/trailAssist.js`.
 
@@ -36,10 +36,10 @@ Kontrollen: vänster spak = åkriktning, höger spak = vrider kartan (zoomen sk�
 *Spela mot andra* → *Spela flera på håll*: var och en spelar på sin egen telefon eller dator. Välj *Skapa rum* (du väljer bana och startar loppet) eller skriv in rumskoden och välj *Gå med*. Namnet skrivs i *Välj spelare* i väntrummet; den som inte skriver något heter ett tresiffrigt nummer, och utan vald åkare blir det standardfart. Länken *Dela länk till rummet* öppnar spelet med koden ifylld (`?rum=K7MX`). Fri åkning med samma fart för alla, styrs som när man spelar själv. När man har gått i mål kan man trycka *Titta på de andra* och bläddra mellan dem som fortfarande åker (◀ ▶). Ledaren har *Nytt spel* under ☰: ledaren kommer till banvalet och de andra till väntrummet. Har inte alla gått i mål måste ledaren bekräfta att loppet avbryts.
 
 I banvalet väljer ledaren fart (*Långsam* = samma fart som när man åker själv, *Normal* 9,5 % snabbare än det, *Snabb* ytterligare 15 % snabbare; `js/gameSpeed.js`), *Vanlig karta* eller *Spegelvänd* (allt vänt vänster–höger, `js/mirror.js`) och *Utan prylar* eller *Med prylar*. Med prylar finns en BOOST-knapp som laddas upp på 30 s (5 s, 50 % snabbare) och ett prylfält. Ungefär var tredje kontroll blinkar guld och ger en pryl om fältet är tomt (slumpat av ledaren vid start, samma för alla, aldrig de två sista och aldrig två i rad). Tryck på fältet för att använda prylen; på dator B = boost, G = pryl. *Prylar – vad de gör* i väntrummet och under ☰ visar listan:
-- 💩 *Bajsa i spåret* – 7 s brunt streck efter dig som alla ser och som ligger kvar loppet ut; den som åker i det får halva farten tills 3 s efter att den kommit ur det.
+- 💩 *Bajsa i spåret* – 5 s brunt streck efter dig som alla ser och som ligger kvar loppet ut; den som åker i det får halva farten tills 3 s efter att den kommit ur det.
 - 🚜 *Frans Wickbom kör upp spår* – 20 s: där du genar blir det ett grönt streckat spår med smalspårsfart, som alla kan använda loppet ut (och som spårhjälpen följer).
 - 🎿 *Valla skidorna med fluor* – du står still 2 s och vallar, sedan +70 % fart som avtar till inget under en minut.
-- 🛑 *Bromsslada* – 20 s med 10 % lägre fart, men spåret du åker i blir gult: för de andra är det som om spåret inte fanns (genfart).
+- 🛑 *Bromsslada* – 5 s med 10 % lägre fart, men spåret du åker i blir gult: för de andra är det som om spåret inte fanns (genfart).
 - ❄️ *Snöboll* – kastas på den som leder, som står still i 5 s; ledaren kan inte få den.
 
 🤜 *KNUFFA* (med prylar, ovanför BOOST; på dator K) går bara när någon åker inom 10 m. Varje tryck har 15 % chans att knuffa omkull den närmaste, som ligger still 1–5 s och kan bryta staven (1 på 4, −7 % fart) eller skidan (1 på 10, −20 %); båda av ger halva farten, loppet ut. Den som ligger kan inte knuffas igen. Regler och siffror i `js/online/push.js`.
