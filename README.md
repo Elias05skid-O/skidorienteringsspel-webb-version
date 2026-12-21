@@ -38,9 +38,9 @@ Banorna som spelet lägger efterliknar de riktiga banorna i spelet (`KINDS`):
 |---|---|---|---|---|
 | Sprint | 2,4–3,6 km | 8–13 | ca 125 m | 1 |
 | Medeldistans | 5–9 km | 14–20 | ca 140 m | 1 |
-| Långdistans | 14,8–18,5 km | 22–30 | ca 115 m | 3–4, en i taget |
+| Långdistans | 14,8–18,5 km | 22–30 | ca 115 m | 1, eller 1–2 på en stor karta |
 
-Måtten kommer från de 28 riktiga banorna i spelet: längd, antal kontroller, andelen korta, mellanlånga och långa sträckor, hur lång första sträckan är och inloppet. Långdistanserna får fler korta sträckor och en lång första sträcka. De trycks på 3–4 kartor, och spelet visar en del i taget, som vid riktiga kartbyten. Kartbytet läggs helst nära arenan, och sträckor på olika kartor får korsa varandra eftersom de aldrig syns samtidigt.
+Måtten kommer från de 28 riktiga banorna i spelet: längd, antal kontroller, andelen korta, mellanlånga och långa sträckor, hur lång första sträckan är och inloppet. Långdistanserna får fler korta sträckor och en lång första sträcka. På en stor karta (spårnätet minst 5,5 km tvärs över, som Lillehammer) kan de tryckas på två kartor, och spelet visar en del i taget, som vid riktiga kartbyten; annars är det en karta. Långdistans läggs bara på kartor där spåren når minst 3,8 km tvärs över. Kartbytet läggs helst nära arenan, och sträckor på olika kartor får korsa varandra eftersom de aldrig syns samtidigt.
 
 Kartan väljs bland tävlingar av samma slag först. Den måste ha ett tillräckligt stort spårnät, och dagens banor går igenom kartorna i en blandad ordning. Den tryckta banan tas bort från kartbilden (`js/eraseWorker.js`). Start och mål är tävlingens.
 
@@ -57,7 +57,7 @@ Spelet provar 60 banor och behåller den bästa. Det här räknas som bra:
 - ingen kontroll på eller vid en annan sträcka
 - att den snabbaste vägen inte går genom en annan kontroll
 - att ingen sträcka börjar tillbaka samma väg
-- få korsande sträckor
+- inga sträckor som korsar varandra på samma karta, inte heller inloppet (hittas ingen sådan bana lättar spelet på de andra reglerna och provar sedan färre kontroller)
 - att banan sprids över kartan
 
 Id:t räcker för att alla i ett rum ska få samma bana: `dagens-sprint-ÅÅÅÅ-MM-DD`, `slump-medel-<tal>` eller `slump-lang-<tal>@<kartans id>` (en ny bana på en viss karta, som Lillehammer).

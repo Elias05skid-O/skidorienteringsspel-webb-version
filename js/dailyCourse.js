@@ -2,7 +2,7 @@
 // slumpad ny bana. The printed course is taken off the map (eraseWorker.js) and a course is laid the way a course
 // setter would (see makeLayout): controls at trail junctions, about as long and with about as many controls as the
 // real races of that kind, legs of different lengths with route choices, no control on the way of another leg, no
-// going back the way you came, few legs crossing, a short run-in to the finish, and the start and finish where the
+// going back the way you came, no legs crossing on one map, a short run-in to the finish, and the start and finish where the
 // race on that map had them.
 //
 // The id says it all, so that everyone in a room gets the same course: "dagens-sprint-2026-12-21" (that day's
@@ -20,7 +20,8 @@ import { loadCatalog, loadCourse, TrailType } from './course.js';
  *   runIn     the run-in from the last control to the finish, in meters: least, usual, most
  *   mapKm     how large the map's trail network must be, corner to corner, in km
  *   maps      which races' maps are used, the right kind first
- *   parts     long races are printed on several maps, one part shown at a time (race.js mapPart)
+ *   parts     long races on a big map (trails at least bigMapKm across) may be printed on 1–2 maps, one part
+ *             shown at a time (race.js mapPart)
  */
 export const KINDS = {
   sprint: { key: 'sprint', name: 'sprint', title: 'Sprint', km: [2.4, 3.6], controls: [8, 13],
@@ -31,7 +32,7 @@ export const KINDS = {
     mapKm: 2.0, maps: ['Medeldistans', 'Långdistans', 'Sprint'] },
   lang: { key: 'lang', name: 'långdistans', title: 'Långdistans', km: [14.8, 18.5], controls: [22, 30],
     legs: [0.41, 0.3, 0.29], short: 0.42, long: [1.35, 2.6], first: 1.8, runIn: [70, 115, 250],
-    mapKm: 3.2, maps: ['Långdistans', 'Medeldistans'], parts: [3, 4] },
+    mapKm: 3.8, maps: ['Långdistans', 'Medeldistans'], parts: [1, 2], bigMapKm: 5.5 },
 };
 
 const DAY_MS = 86400000;
@@ -196,18 +197,26 @@ function erasedCopy(image, reach = 1) {
 export function makeLayout(base, kind, rng) {
   const planner = new Planner(base);
   const old = base.layout;
-  const count = kind.controls[0] + Math.floor(rng() * (kind.controls[1] - kind.controls[0] + 1));
+  let count = kind.controls[0] + Math.floor(rng() * (kind.controls[1] - kind.controls[0] + 1));
   const km = kind.km[0] + rng() * (kind.km[1] - kind.km[0]);
-  const average = km * 1000 / (count + 1);
-  // A long course is printed on several maps: where the parts end is planned first, about evenly.
-  const parts = kind.parts ? kind.parts[0] + Math.floor(rng() * (kind.parts[1] - kind.parts[0] + 1)) : 1;
-  const exchanges = [];
-  for (let p = 1; p < parts; p++) exchanges.push(Math.round(count * p / parts) - 1);
+  // A long course on a big map may be printed on two maps (where the part ends is planned first, about
+  // evenly); on a smaller map it is one.
+  const big = kind.parts && mapKm(base) >= kind.bigMapKm;
+  const parts = big ? kind.parts[0] + Math.floor(rng() * (kind.parts[1] - kind.parts[0] + 1)) : 1;
+  let exchanges = [];
   let best = null;
-  for (let strict = 1; strict >= 0.4 && !best; strict -= 0.3) {
-    for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-      const course = planner.attempt(rng, kind, count, average, strict, exchanges);
-      if (course && (!best || course.score > best.score)) best = course;
+  // Legs never cross on one map: if no such course is found, the rules are eased and then fewer controls
+  // are tried, rather than letting legs cross.
+  const fewest = Math.max(6, kind.controls[0] - 8);
+  for (; count >= fewest && !best; count -= 2) {
+    const average = km * 1000 / (count + 1);
+    exchanges = [];
+    for (let p = 1; p < parts; p++) exchanges.push(Math.round(count * p / parts) - 1);
+    for (let strict = 1; strict >= 0.4 && !best; strict -= 0.3) {
+      for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+        const course = planner.attempt(rng, kind, count, average, strict, exchanges);
+        if (course && (!best || course.score > best.score)) best = course;
+      }
     }
   }
   const controls = best ? best.controls.map((n) => ({ ...planner.nodes[n] })) : old.controls;
@@ -552,16 +561,23 @@ class Planner {
           onLeg = segmentDistance(p, part[i - 1], part[i]) < this.radius * 2.2;
         }
         if (onLeg) continue;
-        // Legs crossing each other now and then is all right; often makes the course hard to read.
-        let crossed = 0;
-        for (let i = 1; i < part.length - 1; i++) if (cross(part[i - 1], part[i], here, p)) crossed++;
-        if (crossed > (strict === 1 ? 1 : 3)) continue;
+        // No legs crossing each other on the same map (legs on different maps are never seen together).
+        let crossed = false;
+        for (let i = 1; i < part.length - 1 && !crossed; i++) crossed = cross(part[i - 1], part[i], here, p);
+        if (crossed) continue;
+        // The last leg and the run-in to the finish must not cross the others either.
+        if (last) {
+          const run = part.concat([p]);
+          let home = false;
+          for (let i = 1; i < run.length - 1 && !home; i++) home = cross(run[i - 1], run[i], p, finish);
+          if (home) continue;
+        }
         const fit = Math.exp(-(((length - target) / (average * 0.45)) ** 2));
         const onWay = passed.has(c) ? 1.5 : 0;
         // The map is exchanged at or near the arena, as at real long races.
         const atArena = exchange ? 1.5 * Math.exp(-((this.meters(p, arena) / average) ** 2)) : 0;
         const runIn = last ? Math.exp(-(((home - kind.runIn[1]) / kind.runIn[1]) ** 2)) : 0;
-        options.push({ c, length, cheap: fit + rng() * 0.5 - crossed * 1.5 - onWay + atArena + runIn });
+        options.push({ c, length, cheap: fit + rng() * 0.5 - onWay + atArena + runIn });
       }
       if (options.length === 0) return null;
       options.sort((p, q) => q.cheap - p.cheap);
@@ -602,7 +618,7 @@ class Planner {
     score -= Math.abs(total - wanted) / wanted * count * 0.8;
     const all = points.concat([finish]);
     const ends = [0, ...exchanges.map((e) => e + 1), all.length - 1];
-    for (let i = 1; i < ends.length; i++) score -= crossings(all.slice(ends[i - 1], ends[i] + 1)) * 1.2;
+    for (let i = 1; i < ends.length; i++) if (crossings(all.slice(ends[i - 1], ends[i] + 1)) > 0) return null;
     const cells = new Set(points.map((q) => `${Math.floor(q.x * this.mpp / average)},${Math.floor(q.y * this.mpp / average)}`));
     score += cells.size * 0.15;
     return { controls: chosen, score };
