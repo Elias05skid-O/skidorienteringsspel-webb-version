@@ -231,9 +231,14 @@ function keepLocal(courseId, run) {
 
 // ---------------------------------------------------------------- talking to the server
 
+/**
+ * The key goes in apikey, a signed-in player's token in Authorization. The older kind of key (a long JWT, "anon")
+ * goes in Authorization too when no one is signed in; the newer kind (sb_publishable_…) must not.
+ */
 function headers(accessToken) {
-  return { apikey: ONLINE.anonKey, Authorization: `Bearer ${accessToken ?? ONLINE.anonKey}`,
-    'Content-Type': 'application/json' };
+  const bearer = accessToken ?? (ONLINE.anonKey.startsWith('sb_') ? null : ONLINE.anonKey);
+  return { apikey: ONLINE.anonKey, 'Content-Type': 'application/json',
+    ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) };
 }
 
 function auth(path, body) {

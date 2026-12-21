@@ -11,9 +11,9 @@ bara ens eget bästa på den egna enheten.
 2. **SQL Editor → New query**: klistra in hela `schema.sql` och tryck **Run**.
 3. **Authentication → Sign In / Providers → Email**: stäng av **Confirm email**. Spelarna loggar in med
    namn och lösenord, och ingen e-post skickas.
-4. **Project Settings → API**: kopiera **Project URL** och **anon public**-nyckeln till `js/onlineConfig.js`.
-   Anon-nyckeln får synas – vad var och en får göra bestäms av reglerna i `schema.sql`. Den hemliga
-   **service_role**-nyckeln ska aldrig in i spelet.
+4. **Project Settings → API Keys**: kopiera **Project URL** och den publika nyckeln – **publishable**
+   (`sb_publishable_…`) eller den äldre **anon public** – till `js/onlineConfig.js`. Den får synas – vad var och en får göra bestäms av reglerna i `schema.sql`. Den hemliga
+   nyckeln (**secret** `sb_secret_…` eller **service_role**) ska aldrig in i spelet.
 5. Lägg till projektets adress (`https://….supabase.co`) i `connect-src` i `index.html`.
 
 ## Hur det fungerar
