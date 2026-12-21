@@ -5,6 +5,7 @@ import { ONLINE } from './onlineConfig.js';
 
 const SESSION_KEY = 'skido.session';
 const LOCAL_KEY = 'skido.best.';
+const LAST_NAME_KEY = 'skido.lastName';
 /** Names may be 3–20 letters, digits, spaces, - and _ (as in schema.sql). */
 export const USERNAME_SHAPE = /^[A-Za-z0-9ÅÄÖåäöÆØæøÜüÉé_ -]{3,20}$/;
 export const MIN_PASSWORD = 6;
@@ -37,22 +38,64 @@ export function onAccountChange(callback) {
 
 /** Makes an account. People sign in with a name and a password; no e-mail is asked for or sent. */
 export async function signUp(username, password) {
-  const name = username.trim();
-  if (!USERNAME_SHAPE.test(name)) throw new Error('Namnet ska vara 3–20 tecken: bokstäver, siffror, mellanslag, - och _.');
+  const name = cleanName(username);
+  const problem = nameProblem(name);
+  if (problem) throw new Error(problem);
   if (password.length < MIN_PASSWORD) throw new Error(`Lösenordet ska vara minst ${MIN_PASSWORD} tecken.`);
-  if (!(await rpc('username_free', { p_username: name }, false))) throw new Error('Det namnet är upptaget. Välj ett annat.');
-  const data = await auth('signup', { email: emailFor(name), password, data: { username: name } });
+  if (!(await isNameFree(name))) throw new Error(`Namnet ${name} är redan taget. Välj ett annat.`);
+  let data;
+  try {
+    data = await auth('signup', { email: emailFor(name), password, data: { username: name } });
+  } catch (e) {
+    // Taken at the same moment by someone else, or already an account (the same name in other capitals).
+    if (e.status === 422 || e.status === 500) throw new Error(`Namnet ${name} är redan taget. Välj ett annat.`);
+    throw e;
+  }
   if (!data.access_token) throw new Error('Kontot skapades men kunde inte logga in. Prova att logga in.');
   keepSession(data, name);
 }
 
+/** The name as it will be kept: without spaces at the ends or two in a row. */
+export function cleanName(username) {
+  return username.trim().replace(/\s+/g, ' ');
+}
+
+/** What is wrong with a name for a new account, in words, or null. */
+export function nameProblem(name) {
+  if (name.length < 3) return 'Namnet behöver minst 3 tecken.';
+  if (name.length > 20) return 'Namnet får vara högst 20 tecken.';
+  if (!USERNAME_SHAPE.test(name)) return 'Bara bokstäver, siffror, mellanslag, - och _ går att använda.';
+  return null;
+}
+
+/** True when no one has the name yet (capitals do not count). */
+export function isNameFree(name) {
+  return rpc('username_free', { p_username: cleanName(name) }, false);
+}
+
+/** The name last signed in with on this device, to fill in next time. */
+export function lastName() {
+  try {
+    return localStorage.getItem(LAST_NAME_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/** How many have asked to be friends and wait for an answer. */
+export async function friendAsks() {
+  if (!isOnline() || !session) return 0;
+  return (await friends()).filter((m) => m.state === 'incoming').length;
+}
+
 export async function signIn(username, password) {
-  const name = username.trim();
+  const name = cleanName(username);
+  if (!name || !password) throw new Error('Skriv ditt namn och lösenord.');
   let data;
   try {
     data = await auth('token?grant_type=password', { email: emailFor(name), password });
   } catch (e) {
-    if (e.status === 400) throw new Error('Fel namn eller lösenord.');
+    if (e.status === 400) throw new Error('Fel namn eller lösenord. Kolla stavningen – stora och små bokstäver spelar ingen roll i namnet, men i lösenordet.');
     throw e;
   }
   const profile = await rest(`profiles?id=eq.${data.user.id}&select=username`, { token: data.access_token });
@@ -85,6 +128,11 @@ function keepSession(data, username) {
     userId: data.user.id,
     username,
   };
+  try {
+    localStorage.setItem(LAST_NAME_KEY, username);
+  } catch {
+    // Not kept: the name is typed next time.
+  }
   saveSession();
 }
 
@@ -106,18 +154,32 @@ function saveSession() {
   listeners.forEach((f) => f(currentPlayer()));
 }
 
-/** A fresh sign-in token, renewed when it is about to run out; null when not signed in. */
+let renewing = null;
+
+/**
+ * A fresh sign-in token, renewed when it is about to run out; null when not signed in. Calls at the same time
+ * share one renewal: a renewal token may only be used once.
+ */
 async function token() {
   if (!session) return null;
   if (session.expiresAt - Date.now() / 1000 > 60) return session.accessToken;
-  try {
-    const data = await auth('token?grant_type=refresh_token', { refresh_token: session.refreshToken });
-    keepSession(data, session.username);
-    return session.accessToken;
-  } catch (e) {
-    if (e.status === 400 || e.status === 401) signOut();
-    throw e;
-  }
+  renewing ??= (async () => {
+    try {
+      const data = await auth('token?grant_type=refresh_token', { refresh_token: session.refreshToken });
+      keepSession(data, session.username);
+    } catch (e) {
+      // Signed out elsewhere or for too long: sign in again. Without internet: try again next time.
+      if (e.status === 400 || e.status === 401) {
+        signOut();
+        throw new Error('Du har blivit utloggad. Logga in igen.');
+      }
+      throw e;
+    } finally {
+      renewing = null;
+    }
+  })();
+  await renewing;
+  return session?.accessToken ?? null;
 }
 
 // ---------------------------------------------------------------- friends
@@ -270,7 +332,10 @@ async function send(url, init) {
     data = { message: text };
   }
   if (!response.ok) {
-    const error = new Error(data?.msg ?? data?.message ?? data?.error_description ?? `Fel ${response.status}`);
+    const message = response.status === 429 ? 'För många försök på kort tid. Vänta en stund och försök igen.'
+      : response.status >= 500 && response.status !== 500 ? 'Servern svarar inte just nu. Försök igen om en stund.'
+        : data?.msg ?? data?.message ?? data?.error_description ?? `Fel ${response.status}`;
+    const error = new Error(message);
     error.status = response.status;
     throw error;
   }

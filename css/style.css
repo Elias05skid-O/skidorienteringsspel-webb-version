@@ -649,14 +649,51 @@ h1, h2, h3 { margin: 0; }
 .account-chip { position: absolute; top: 14px; right: 14px; }
 .daily-note { flex-basis: 100%; color: var(--muted); }
 .small-button { padding: 4px 10px; font-size: 14px; }
-.account-form { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 14px; }
-.account-form label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
-.account-form input { font: inherit; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
-.account-message { min-height: 1.4em; color: var(--title); }
-.friend-list { list-style: none; padding: 0; }
-.friend-list li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); }
-.friend-list li > span:first-child { font-weight: 600; }
-.friend-list li .muted { flex: 1; }
+.account-card { width: min(460px, 100%); }
+.segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: var(--hover); margin-bottom: 12px; }
+.segmented .btn { border-color: transparent; background: transparent; }
+.segmented .btn.chosen { background: var(--card); color: var(--title); border-color: var(--border); box-shadow: 0 1px 3px #0002; }
+.account-lead { margin-bottom: 12px; }
+.account-form { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 8px; }
+.field { display: flex; flex-direction: column; gap: 5px; }
+.field > span:first-child { font-weight: 700; color: var(--title); }
+.field > span small { font-weight: 400; color: var(--muted); }
+.account-form input, .friend-form input { font: inherit; font-size: 17px; padding: 11px 13px; border: 1.5px solid var(--border);
+  border-radius: 10px; background: var(--card); width: 100%; min-width: 0; }
+.account-form input:focus, .friend-form input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(30, 110, 200, 0.18); }
+.password-row { display: flex; gap: 6px; }
+.password-row .btn { flex: none; width: 48px; padding: 0; }
+.field-note { color: var(--muted); min-height: 1.2em; font-size: 13px; }
+.field-note[data-kind=good] { color: var(--good); font-weight: 700; }
+.field-note[data-kind=bad] { color: rgb(200, 40, 40); font-weight: 700; }
+.account-message { min-height: 1.3em; color: rgb(200, 40, 40); font-weight: 600; }
+.account-message:empty { min-height: 0; }
+.big-submit { height: 52px; font-size: 18px; }
+.btn.busy { opacity: 0.75; cursor: progress; }
+.account-switch { text-align: center; margin-top: 6px; }
+.link-button { background: none; border: none; padding: 0; font: inherit; color: var(--accent); font-weight: 700; cursor: pointer; text-decoration: underline; }
+.avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: var(--accent); color: #fff; font-weight: 800; font-size: 18px; }
+.avatar.small { width: 32px; height: 32px; font-size: 15px; background: var(--muted); }
+.avatar.big { width: 64px; height: 64px; font-size: 30px; margin: 0 auto 8px; }
+.me-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--hover); margin-bottom: 14px; }
+.me-name { flex: 1; display: flex; flex-direction: column; }
+.friend-form { display: flex; gap: 8px; margin: 6px 0; }
+.friend-form .btn { flex: none; }
+.friend-list { list-style: none; padding: 0; margin-top: 8px; }
+.friend-list li { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--border); }
+.friend-list li.empty { border: none; }
+.friend-list .friend-name { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.friend-list li.friend .avatar { background: rgb(230, 170, 20); }
+.friend-list li.incoming { background: rgb(255, 246, 214); border-radius: 10px; padding: 8px; }
+.friend-list li.incoming .avatar { background: var(--accent); }
+.welcome-box { text-align: center; }
+.welcome-box h3 { color: var(--title); font-size: 22px; margin-bottom: 6px; }
+.next-steps { text-align: left; margin: 14px 0; padding-left: 22px; }
+.next-steps li { margin-bottom: 8px; }
+.welcome-buttons { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.account-chip .badge { display: inline-block; min-width: 20px; padding: 1px 6px; margin-left: 6px; border-radius: 10px;
+  background: rgb(215, 45, 55); color: #fff; font-size: 13px; font-weight: 800; }
 
 .topplista-box { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
 .topplista-head { display: flex; align-items: center; justify-content: space-between; }
@@ -692,3 +729,4 @@ h1, h2, h3 { margin: 0; }
   .replay-side { left: 12px; right: 12px; width: auto; max-height: 34vh; }
   .account-chip { top: 8px; right: 8px; }
 }
+.account-message[role=status] { color: var(--title); }

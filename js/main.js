@@ -5,7 +5,7 @@ import { MAX_PADS } from './gamepads.js';
 import { loadCatalog, loadCourse } from './course.js';
 import { dailyId, randomId, generatedTitle, baseCourseOf, drawPreview, KINDS } from './dailyCourse.js';
 import { showHelp, isNewPlayer } from './help.js';
-import { isTopplistaCourse, topplista, saveRun, routeOf, currentPlayer } from './topplista.js';
+import { isTopplistaCourse, topplista, saveRun, routeOf, currentPlayer, friendAsks } from './topplista.js';
 import { startRace, SkiingMode, isTouchDevice } from './race.js';
 import { mirrorCourse } from './mirror.js';
 import { bluetooth, ErgState, BOOST_STEPS, describeBoost, isDemo } from './erg.js';
@@ -40,7 +40,7 @@ function showStart() {
     <button class="btn daily-quick" data-daily-start="${k.key}">${k.title}</button>`).join('');
   show(`
     <main class="start">
-      <button class="btn account-chip" data-account>👤 ${escapeHtml(currentPlayer()?.username ?? 'Logga in')}</button>
+      <button class="btn account-chip" data-account>👤 ${escapeHtml(currentPlayer()?.username ?? 'Logga in / Skapa konto')}</button>
       <div class="start-inner start-menu">
         <div class="welcome">Välkommen till</div>
         <h1>Elias skidorienteringsspel</h1>
@@ -72,6 +72,13 @@ function showStart() {
     showCourses('solo');
   }));
   app.querySelector('[data-account]').addEventListener('click', () => openAccount(showStart));
+  // Friends who asked: a red number on the account button.
+  if (currentPlayer()) {
+    friendAsks().then((count) => {
+      const chip = app.querySelector('.account-chip');
+      if (count && chip) chip.insertAdjacentHTML('beforeend', `<span class="badge" title="Vill bli din vän">${count}</span>`);
+    }, () => {});
+  }
   app.querySelectorAll('[data-help]').forEach((b) => b.addEventListener('click', () => {
     showHelp(b.dataset.help);
     app.querySelector('.new-player')?.remove();
