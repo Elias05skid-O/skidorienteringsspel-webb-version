@@ -3,7 +3,7 @@
 // player. Everyone skis freely with the same speed and starts at the same time after a countdown; the bar at
 // the top shows who was first to the latest control and how far behind the others are. ☰ opens a menu.
 import { readPads, supported, GamepadPlayer, Button, MAX_PADS } from './gamepads.js';
-import { startPlayerRace } from './race.js';
+import { startPlayerRace, toggleFullscreen, canFullscreen } from './race.js';
 import { PLAYER_COLORS, cssColor as css } from './playerColors.js';
 import { escapeHtml } from './format.js';
 import { leaderboard, showLeaderboard } from './leaderboard.js';
@@ -64,6 +64,7 @@ export function showLobby(app, courseName, earlier, onStart, onBack, settings = 
         ${helpFor(settings).join('  ·  ')}</div>
       <div class="lobby-buttons">
         <button class="btn" data-action="back">← Tillbaka</button>
+        ${canFullscreen() ? '<button class="btn" data-action="fullscreen">⛶ Helskärm</button>' : ''}
         <button class="btn primary" data-action="start">Starta</button>
       </div>
     </main>`;
@@ -94,6 +95,7 @@ export function showLobby(app, courseName, earlier, onStart, onBack, settings = 
   };
   window.addEventListener('keydown', onKey);
   app.querySelector('[data-action=back]').addEventListener('click', back);
+  app.querySelector('[data-action=fullscreen]')?.addEventListener('click', () => toggleFullscreen());
   start.addEventListener('click', begin);
 
   const refresh = (pads) => {
@@ -188,6 +190,7 @@ class MultiplayerRace {
             <div class="race-subtitle">${escapeHtml(course.subtitle)}</div>
           </div>
           <div class="multi-board"></div>
+          ${canFullscreen() ? '<button class="btn fullscreen-toggle" data-action="fullscreen">⛶ Helskärm</button>' : ''}
           <button class="btn" data-action="menu">☰ Meny</button>
         </header>
         <div class="multi-grid players-${count}">
@@ -203,6 +206,7 @@ class MultiplayerRace {
     this.menuOptions.innerHTML = MENU.map((text, i) => `<button class="btn menu-option" data-option="${i}">${text}</button>`).join('');
     this.menuOptions.querySelectorAll('[data-option]').forEach((b) => b.addEventListener('click', () => this.choose(Number(b.dataset.option))));
     app.querySelector('[data-action=menu]').addEventListener('click', () => this.toggleMenu());
+    app.querySelector('[data-action=fullscreen]')?.addEventListener('click', () => toggleFullscreen());
     this.pads = players.map((p) => new GamepadPlayer(p.index));
     const parts = [...app.querySelectorAll('.multi-part')];
     const places = settings.gadgets ? chooseGadgetPlaces(course) : null;

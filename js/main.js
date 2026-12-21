@@ -376,10 +376,9 @@ async function showCourses(kind) {
   render();
 }
 
-/** A game speed in words, such as "15 % snabbare" (compared with how the game was before normal was 5 % faster). */
+/** A game speed in words, as on its button. */
 function speedWords(speed) {
-  const percent = Math.round((speed.factor * 1.05 - 1) * 100);
-  return speed.key === 'normal' ? 'standardfart' : `${Math.abs(percent)} % ${percent < 0 ? 'långsammare' : 'snabbare'}`;
+  return { slow: 'som när man åker själv', normal: 'standardfart', fast: '15 % snabbare' }[speed.key] ?? '';
 }
 
 function option(html, selected, onClick, twoLines = false) {

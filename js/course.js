@@ -89,6 +89,8 @@ export class Course {
     this.layout.finish = point(this.layout.finish);
     this.layout.controls = this.layout.controls.map(point);
     this.layout.joinedLegs = new Set(this.layout.joinedLegs);
+    /** For a course printed on several maps: the controls (indexes) where the map is exchanged. */
+    this.layout.mapExchanges = this.layout.mapExchanges ?? [];
     this.speeds = data.speeds;
     this.elevation = data.elevation;
     this.graph = new TrailGraph(data.graph);

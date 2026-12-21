@@ -1060,7 +1060,9 @@ class Race {
     this.drawCourse(g);
     if (this.options.spares?.length) this.drawSpares(g);
     g.restore();
-    if (this.layout.joinedLegs.size > 0) this.drawNumbers(g);
+    const part = this.mapPart();
+    if (part) this.drawNumbers(g, part.from + 1, part.to);
+    else if (this.layout.joinedLegs.size > 0) this.drawNumbers(g);
     this.drawOthers(g);
     this.drawTail(g);
     if (this.clickTarget) this.drawMoveTarget(g, this.mapToScreen(this.clickTarget));
@@ -1198,22 +1200,117 @@ class Race {
   drawMarks(g) {
     g.lineCap = 'round';
     g.lineJoin = 'round';
-    for (const mark of this.marks) {
-      if (mark.points.length < 2) continue;
-      g.lineWidth = mark.meters / this.course.metersPerPixel;
-      g.strokeStyle = rgba(mark.color, 0.85);
-      g.setLineDash(mark.dashed ? [g.lineWidth * 2, g.lineWidth * 1.5] : []);
+    // Each line has a dark edge under it, so it stands out on every part of the map, at least a few
+    // pixels wide on the screen however far out the map is zoomed.
+    const minimum = 5 / Math.max(0.05, this.cameraZoom);
+    const path = (mark) => {
       g.beginPath();
       g.moveTo(mark.points[0].x, mark.points[0].y);
       for (const p of mark.points.slice(1)) g.lineTo(p.x, p.y);
+    };
+    for (const mark of this.marks) {
+      if (mark.points.length < 2) continue;
+      const width = Math.max(minimum, mark.meters / this.course.metersPerPixel);
+      g.setLineDash([]);
+      g.lineWidth = width * 1.35;
+      g.strokeStyle = 'rgba(30, 30, 30, 0.75)';
+      path(mark);
       g.stroke();
+      g.lineWidth = width;
+      g.strokeStyle = rgba(mark.color, 1);
+      if (mark.dashed) {
+        // A trail: white under the dashes, as the dashed trails on the map.
+        g.stroke();
+        g.strokeStyle = 'rgb(255, 255, 255)';
+        g.setLineDash([width * 2, width * 1.2]);
+        g.lineDashOffset = width;
+        g.lineWidth = width * 0.45;
+      }
+      path(mark);
+      g.stroke();
+      g.lineDashOffset = 0;
     }
     g.setLineDash([]);
+  }
+
+  /**
+   * For a course printed on several maps (the printed course is then taken off the map image): the part being
+   * skied now, from the start or the last exchange to the next exchange or the finish.
+   * @returns { from: the stop it starts at (-1 = the start), to: the stop it ends at } or null for other courses
+   */
+  mapPart() {
+    const exchanges = this.layout.mapExchanges;
+    if (!exchanges?.length) return null;
+    const taken = this.progress.punchTimes.length;
+    let from = -1;
+    for (const e of exchanges) if (taken > e) from = e;
+    const to = exchanges.find((e) => e >= taken) ?? this.layout.controls.length;
+    return { from, to };
+  }
+
+  /** The part of the course on this map, drawn as printed: start triangle, legs, circles and the end symbol. */
+  drawMapPart(g, part) {
+    const { controls, finish, controlRadius, finishRadius, start } = this.layout;
+    const stops = [...controls, finish];
+    const at = (i) => (i < 0 ? start : stops[i]);
+    const final = part.to === controls.length;
+    g.save();
+    g.strokeStyle = COURSE;
+    g.lineWidth = Math.max(1.5, controlRadius * 0.12);
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    // The triangle at the start of the part, pointing at the first control that is not in the same place.
+    const first = at(part.from);
+    let toward = null;
+    for (let i = part.from + 1; i <= part.to && !toward; i++) if (distance(at(i), first) > 1) toward = at(i);
+    const side = controlRadius * 2.3;
+    const angle = toward ? Math.atan2(toward.y - first.y, toward.x - first.x) : -Math.PI / 2;
+    g.beginPath();
+    for (let k = 0; k < 3; k++) {
+      const a = angle + k * 2 * Math.PI / 3;
+      const r = side / Math.sqrt(3);
+      g[k === 0 ? 'moveTo' : 'lineTo'](first.x + Math.cos(a) * r, first.y + Math.sin(a) * r);
+    }
+    g.closePath();
+    g.stroke();
+    // The legs, with a gap at each symbol.
+    for (let i = part.from + 1; i <= part.to; i++) {
+      const from = at(i - 1);
+      const to = at(i);
+      const fromGap = (i - 1 === part.from ? side / Math.sqrt(3) : controlRadius) + 2;
+      const toGap = (i === part.to ? finishRadius : controlRadius) + 2;
+      const length = distance(from, to);
+      if (length <= fromGap + toGap) continue;
+      const ux = (to.x - from.x) / length;
+      const uy = (to.y - from.y) / length;
+      g.beginPath();
+      g.moveTo(from.x + ux * fromGap, from.y + uy * fromGap);
+      g.lineTo(to.x - ux * toGap, to.y - uy * toGap);
+      g.stroke();
+    }
+    for (let i = part.from + 1; i < part.to; i++) circle(g, stops[i], controlRadius);
+    // The end: the finish, or the exchange (a finish with a start triangle in it).
+    const end = stops[part.to];
+    circle(g, end, finishRadius);
+    circle(g, end, finishRadius * 0.7);
+    if (!final) {
+      g.beginPath();
+      for (let k = 0; k < 3; k++) {
+        const a = -Math.PI / 2 + k * 2 * Math.PI / 3;
+        const r = finishRadius * 0.55;
+        g[k === 0 ? 'moveTo' : 'lineTo'](end.x + Math.cos(a) * r, end.y + Math.sin(a) * r);
+      }
+      g.closePath();
+      g.stroke();
+    }
+    g.restore();
   }
 
   drawCourse(g) {
     const { controls, finish, controlRadius, finishRadius, joinedLegs } = this.layout;
     const stops = [...controls, finish];
+    const part = this.mapPart();
+    if (part) this.drawMapPart(g, part);
     g.lineCap = 'round';
     g.lineJoin = 'round';
     g.lineWidth = 3;
@@ -1288,13 +1385,17 @@ class Race {
     g.restore();
   }
 
-  /** New control numbers when controls outside the map were left out, upright on the screen. */
-  drawNumbers(g) {
+  /**
+   * Control numbers upright on the screen: when controls outside the map were left out, or for the part of a
+   * course printed on several maps (from, to: the controls to number, not counting the finish).
+   */
+  drawNumbers(g, from = 0, to = Infinity) {
     const { controls, controlRadius } = this.layout;
     g.font = 'bold 15px system-ui, sans-serif';
     g.textBaseline = 'top';
     const offset = controlRadius * this.cameraZoom * 0.75;
     controls.forEach((c, i) => {
+      if (i < from || i >= to) return;
       const text = String(i + 1);
       const w = g.measureText(text).width + 8;
       const h = 19;
@@ -1519,7 +1620,7 @@ class Race {
 }
 
 /** True when the page can go full screen (not Safari on an iPhone). */
-function canFullscreen() {
+export function canFullscreen() {
   return Boolean(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 }
 
@@ -1528,7 +1629,7 @@ function openedAsApp() {
   return navigator.standalone === true || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
 }
 
-function toggleFullscreen() {
+export function toggleFullscreen() {
   const page = document.documentElement;
   if (document.fullscreenElement || document.webkitFullscreenElement) {
     (document.exitFullscreen ?? document.webkitExitFullscreen)?.call(document)?.catch?.(() => {});
