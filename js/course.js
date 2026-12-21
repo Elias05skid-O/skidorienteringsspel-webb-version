@@ -23,8 +23,8 @@ const loaded = new Map();
 /** Loads a course; loading the same course again gives the same answer. */
 export function loadCourse(id) {
   if (!loaded.has(id)) {
-    // Dagens bana is made up by the game (dailyCourse.js).
-    const promise = /^(dagens|veckans)-/.test(id)
+    // Dagens bana and new courses on chance are made up by the game (dailyCourse.js).
+    const promise = /^(dagens|slump)-/.test(id)
       ? import('./dailyCourse.js').then((m) => m.loadGenerated(id)) : load(id);
     promise.catch(() => loaded.delete(id));
     loaded.set(id, promise);

@@ -24,7 +24,30 @@ python3 -m http.server 8000
 
 Alla åker ungefär 19 % fortare än banans grundfarter (10 %, 3 % och 5 % till; `SPEED_FACTOR` i `js/race.js`). Lutningen räknas på alla underlag, även när man genar: uppför 12 % går ungefär hälften så fort som på plant, nedför 12 % ungefär 1,5 gånger så fort.
 
-I banvalet slumpar *🎲 Slumpa bana* fram en bana bland alla. *📅 Dagens bana* är en ny bana som spelet lägger själv på en av kartorna – samma för alla och ny varje dag (`js/dailyCourse.js`). Den tryckta banan tas bort från kartbilden (`js/eraseWorker.js`) och kontrollerna sätts i spårkorsningar: ungefär lika många och lika långt som tävlingsbanan på kartan, korta och långa sträckor om vartannat, vägval där det finns två ungefär lika snabba vägar (backar räknas), inga kontroller på andra sträckor, ingen sträcka som går tillbaka samma väg och få korsande sträckor. Start och mål är tävlingens. Id:t (`dagens-ÅÅÅÅ-MM-DD`) räcker för att alla i ett rum ska få samma bana.
+I banvalet öppnar *🎲 Slumpa bana* ett val. *En av banorna* är en riktig tävlingsbana på måfå. *En ny bana* är en bana som spelet lägger själv, med distans och karta på måfå.
+
+*📅 Dagens bana* öppnar tre val: *Dagens sprint*, *Dagens medeldistans* och *Dagens långdistans*. De är samma för alla och nya varje dag (`js/dailyCourse.js`).
+
+Banorna som spelet lägger efterliknar de riktiga banorna i spelet (`KINDS`):
+
+| Distans | Fågelvägen | Kontroller | Längsta inlopp |
+|---|---|---|---|
+| Sprint | 2,5–3,4 km | 8–12 | 250 m |
+| Medeldistans | 6,5–8,8 km | 14–20 | 350 m |
+| Långdistans | 14,5–18 km | 20–28 | 500 m |
+
+Kartan väljs bland tävlingar av samma slag först. Den måste ha ett tillräckligt stort spårnät, och dagens banor går igenom kartorna i en blandad ordning. Den tryckta banan tas bort från kartbilden (`js/eraseWorker.js`). Start och mål är tävlingens.
+
+Kontrollerna sätts i spårkorsningar, och spelet provar 60 banor och behåller den bästa. Det här räknas som bra:
+- korta, mellanlånga och långa sträckor om vartannat, där långdistansen har fler långa
+- vägval, alltså två ungefär lika snabba vägar med backarna inräknade
+- ingen kontroll på eller vid en annan sträcka
+- att den snabbaste vägen inte går genom en annan kontroll
+- att ingen sträcka börjar tillbaka samma väg
+- få korsande sträckor
+- att banan sprids över kartan
+
+Id:t räcker för att alla i ett rum ska få samma bana: `dagens-sprint-ÅÅÅÅ-MM-DD` eller `slump-medel-<tal>`.
 
 **Spårhjälp** (alla lägen där man genar: fri åkning, Xbox-läget och på håll): står man på ett spår och styr ungefär åt spårets håll (inom 40°) följer man spåret – och fortsätter följa det så länge man styr inom 60° från det –, även i kurvor och åt det håll spaken pekar i korsningar. Styr man tydligt åt ett annat håll lämnar man spåret. Klickar man på kartan går man rakt dit. Se `js/trailAssist.js`.
 
@@ -61,7 +84,7 @@ Koden för *på håll*:
 - `js/online/onlineFlow.js` – skärmarna (skapa, gå med, väntrum), `js/online/onlineGame.js` – loppet, `js/online/rules.js` – reglerna (antal spelare, nedräkning …).
 - `js/profile.js` – vad en åkare är bra på (faktorer mot standardåkaren: spårtyp, uppför, nedför).
 - `js/skiers.js` – åkarna i *Välj spelare* (Elias, Albin, Ulf, Sofia). En ny åkare är en rad här, t.ex. `makeProfile({ id: 'ulf', name: 'Ulf', uphill: 1.1, downhill: 0.95 })` = 10 % snabbare uppför och 5 % långsammare nedför. Utan vald åkare: standardfart och ens eget namn.
-- `js/dailyCourse.js`, `js/eraseWorker.js` – Dagens bana.
+- `js/dailyCourse.js`, `js/eraseWorker.js` – banor som spelet lägger själv (Dagens bana, Slumpa ny bana).
 - `js/trailBots.js` – motionärerna på bredspåren.
 - `js/padGadgets.js` – prylar, knuffa/sno och reservutrustning i Xbox-läget (allt på samma enhet; använder samma regler som rummen i `js/online/`).
 - `js/effects.js` – tillfälliga fartändringar (boost, senare prylar vid kontroller). Loppet har `addSpeedEffect()` och `onPunch`.
@@ -85,7 +108,7 @@ Mappen är en vanlig statisk webbplats utan byggsteg: den kan läggas på Netlif
 
 ## Motionärer och bredspår
 
-Vid fri åkning (själv, med Xbox-kontroller och på distans) åker motionärer runt på bredspåren (`js/trailBots.js`). De svänger slumpvis i korsningarna och åker 9–15 km/h. Åker man in i en krockar man och står still i 3 s. Har man en trasig stav eller skida kan man sno en hel från en motionär med SNO-knappen (Y på kontrollen), med 25 % chans per tryck. Var motionärerna är beror bara på banan och tiden, så alla i ett rum ser dem på samma ställen utan att något skickas.
+Vid fri åkning (själv, med Xbox-kontroller och på distans) åker motionärer runt på bredspåren (`js/trailBots.js`). I Xbox-läget, där skärmen är delad, är de färre (40 %) och mindre. De svänger slumpvis i korsningarna och åker 9–15 km/h. Åker man in i en krockar man och står still i 3 s. Har man en trasig stav eller skida kan man sno en hel från en motionär med SNO-knappen (Y på kontrollen), med 25 % chans per tryck. Var motionärerna är beror bara på banan och tiden, så alla i ett rum ser dem på samma ställen utan att något skickas.
 
 Spårhjälpen (`js/trailAssist.js`) är mycket starkare på bredspår än på smalspår. Den tar tag på upp till 16 m avstånd, följer även när man styr upp till 70° snett och drar tillbaka till mitten av spåret.
 

@@ -1,14 +1,26 @@
-// Dagens bana: a new course, made up by the game, on one of the maps, the same for everyone on the same day. The printed course is taken off the map (eraseWorker.js) and a course is laid the way a
-// course setter would: controls at trail junctions, legs of different lengths with route choices, no control
-// on the way of another leg, no going back the way you came, and the start and finish where the race had them.
+// Banor som spelet lägger själv: Dagens sprint, medeldistans och långdistans (samma för alla en dag) och en
+// slumpad ny bana. The printed course is taken off the map (eraseWorker.js) and a course is laid the way a course
+// setter would (see makeLayout): controls at trail junctions, about as long and with about as many controls as the
+// real races of that kind, legs of different lengths with route choices, no control on the way of another leg, no
+// going back the way you came, few legs crossing, a short run-in to the finish, and the start and finish where the
+// race on that map had them.
 //
-// The id says it all, so that everyone in a room gets the same course: "dagens-2026-12-21" (that day). The code
-// can also make one a week ("veckans-…", period 'week'), which is not offered now.
+// The id says it all, so that everyone in a room gets the same course: "dagens-sprint-2026-12-21" (that day's
+// sprint) or "slump-medel-1a2b3c4d" (a course made from that number).
 import { loadCatalog, loadCourse, TrailType } from './course.js';
 
-export const PERIODS = {
-  day: { key: 'day', prefix: 'dagens-', title: 'Dagens bana' },
-  week: { key: 'week', prefix: 'veckans-', title: 'Veckans bana' },
+/**
+ * The kinds of course, as the real ones in the game (2025–2026): straight-line length in km, number of controls,
+ * the share of short, middle and long legs, the longest run-in to the finish in meters, how large the map's trail
+ * network must be (km corner to corner), and which races' maps are used first.
+ */
+export const KINDS = {
+  sprint: { key: 'sprint', name: 'sprint', title: 'Sprint', km: [2.5, 3.4], controls: [8, 12],
+    legs: [0.35, 0.45, 0.2], longest: 2.2, runIn: 250, mapKm: 1.2, maps: ['Sprint', 'Medeldistans'] },
+  medel: { key: 'medel', name: 'medeldistans', title: 'Medeldistans', km: [6.5, 8.8], controls: [14, 20],
+    legs: [0.3, 0.45, 0.25], longest: 2.4, runIn: 350, mapKm: 2.0, maps: ['Medeldistans', 'Långdistans', 'Sprint'] },
+  lang: { key: 'lang', name: 'långdistans', title: 'Långdistans', km: [14.5, 18], controls: [20, 28],
+    legs: [0.25, 0.4, 0.35], longest: 3, runIn: 500, mapKm: 3.2, maps: ['Långdistans', 'Medeldistans'] },
 };
 
 const DAY_MS = 86400000;
@@ -16,57 +28,92 @@ const MONTHS = ['januari', 'februari', 'mars', 'april', 'maj', 'juni', 'juli', '
   'november', 'december'];
 
 /** How many courses are tried; the best one is kept. */
-const ATTEMPTS = 50;
+const ATTEMPTS = 60;
 /** How many of the next controls that look good are looked at closely at each step. */
 const CLOSE_LOOK = 12;
 
-/** The id of today's or this week's course. */
-export function generatedId(period, date = new Date()) {
-  let day = Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS);
-  // Day 0 (1 January 1970) was a Thursday.
-  if (period === 'week') day -= (((day + 3) % 7) + 7) % 7;
-  return PERIODS[period].prefix + new Date(day * DAY_MS).toISOString().slice(0, 10);
+/** The id of today's course of a kind ('sprint', 'medel' or 'lang'). */
+export function dailyId(kind, date = new Date()) {
+  const day = Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS);
+  return `dagens-${kind}-${new Date(day * DAY_MS).toISOString().slice(0, 10)}`;
+}
+
+/** The id of a new course made on chance: a kind and a map on chance too. */
+export function randomId() {
+  const kinds = Object.keys(KINDS);
+  const seed = Math.floor(Math.random() * 2 ** 32).toString(16).padStart(8, '0');
+  return `slump-${kinds[Math.floor(Math.random() * kinds.length)]}-${seed}`;
 }
 
 export function isGeneratedId(id) {
-  return typeof id === 'string' && Object.values(PERIODS).some((p) => id.startsWith(p.prefix));
+  return typeof id === 'string' && /^(dagens|slump)-/.test(id);
 }
 
 function parseId(id) {
-  const period = Object.values(PERIODS).find((p) => id.startsWith(p.prefix));
-  const [y, m, d] = id.slice(period.prefix.length).split('-').map(Number);
-  return { period, day: Math.floor(Date.UTC(y, m - 1, d) / DAY_MS), year: y, month: m, date: d };
+  const [, what, kind, rest] = id.match(/^(dagens|slump)-([a-z]+)-(.+)$/) ?? [];
+  if (!KINDS[kind]) throw new Error(`Okänd bana: ${id}`);
+  if (what === 'dagens') {
+    const [y, m, d] = rest.split('-').map(Number);
+    return { daily: true, kind: KINDS[kind], day: Math.floor(Date.UTC(y, m - 1, d) / DAY_MS), month: m, date: d };
+  }
+  return { daily: false, kind: KINDS[kind], seed: parseInt(rest, 16) >>> 0 };
 }
 
-/** The title shown for a generated course, as "Dagens bana · 21 december". */
+/** The title shown for a generated course, as "Dagens sprint · 21 december" or "Slumpad långdistans". */
 export function generatedTitle(id) {
-  const { period, month, date } = parseId(id);
-  return `${period.title} · ${period.key === 'week' ? 'veckan från ' : ''}${date} ${MONTHS[month - 1]}`;
+  const p = parseId(id);
+  return p.daily ? `Dagens ${p.kind.name} · ${p.date} ${MONTHS[p.month - 1]}` : `Slumpad ${p.kind.name}`;
 }
 
-/** The map the course is laid on: shuffled by the day or week number, so all maps come before one comes again. */
+/**
+ * The race whose map the course is laid on. Today's course goes through the maps in an order shuffled by the
+ * day number, so all come before one comes again; the maps of races of the right kind first, and only maps
+ * with a trail network large enough for the kind.
+ */
 export async function baseCourseOf(id) {
-  const { period, day } = parseId(id);
+  const p = parseId(id);
   const catalog = await loadCatalog();
   const all = catalog.categories.flatMap((category) => category.years.flatMap((year) => year.events.flatMap(
-    (event) => event.classes.flatMap((cls) => cls.courses.map((course) => ({ ...course, category }))))));
-  if (all.length === 0) throw new Error('Det finns inga kartor att lägga en bana på');
-  const sorted = all.sort((a, b) => (a.id < b.id ? -1 : 1));
-  const number = period.key === 'week' ? Math.floor((day + 3) / 7) : day;
-  const round = Math.floor(number / sorted.length);
-  const order = shuffled(sorted.length, random(round * 7919 + (period.key === 'week' ? 104729 : 1)));
-  return sorted[order[number % sorted.length]];
+    (event) => event.classes.flatMap((cls) => cls.courses))));
+  const rank = (c) => p.kind.maps.indexOf(c.distance);
+  const pool = all.filter((c) => rank(c) >= 0).sort((a, b) => (a.id < b.id ? -1 : 1));
+  if (pool.length === 0) throw new Error('Det finns inga kartor att lägga en bana på');
+  const rng = p.daily ? null : random(p.seed);
+  const number = p.daily ? p.day : 0;
+  const order = shuffled(pool.length, random(p.daily ? Math.floor(number / pool.length) * 7919 + p.kind.key.length : p.seed));
+  const first = p.daily ? number % pool.length : Math.floor(rng() * pool.length);
+  // The right kind of race first, then the others, each in the shuffled order from the day's place.
+  const tries = [];
+  for (let r = 0; r < p.kind.maps.length; r++) {
+    for (let k = 0; k < pool.length; k++) {
+      const c = pool[order[(first + k) % pool.length]];
+      if (rank(c) === r) tries.push(c);
+    }
+  }
+  for (const c of tries) {
+    if (mapKm(await loadCourse(c.id)) >= p.kind.mapKm) return c;
+  }
+  return tries[0];
+}
+
+/** How large the trail network is, corner to corner, in km. */
+function mapKm(course) {
+  const xs = course.graph.nodes.map((n) => n.x);
+  const ys = course.graph.nodes.map((n) => n.y);
+  if (xs.length === 0) return 0;
+  return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * course.metersPerPixel / 1000;
 }
 
 /** Loads a generated course: the map without its printed course, and the new course on it. */
 export async function loadGenerated(id) {
+  const p = parseId(id);
   const baseInfo = await baseCourseOf(id);
   const base = await loadCourse(baseInfo.id);
-  const layout = makeLayout(base, random(hash(id)));
+  const layout = makeLayout(base, p.kind, random(hash(id)));
   const course = Object.create(base);
   course.id = id;
   course.name = generatedTitle(id);
-  course.subtitle = `Slumpad bana på kartan från ${base.name}`;
+  course.subtitle = `Ny bana på kartan från ${base.name}`;
   course.layout = layout;
   course.map = await erasedCopy(base.map);
   let detail = null;
@@ -110,28 +157,19 @@ function erasedCopy(image) {
 // ------------------------------------------------------------------------------------------- laying the course
 
 /**
- * A course on the map of a course: start and finish where they were, about as many controls and as long as
- * that course (at most 24 controls), the controls at trail junctions.
+ * A course of a kind (KINDS) on the map of a race: the start and finish where they were, the controls at trail
+ * junctions. Many courses are tried with some chance in them and the best one is kept.
  */
-export function makeLayout(base, rng) {
+export function makeLayout(base, kind, rng) {
   const planner = new Planner(base);
   const old = base.layout;
-  const stops = [old.start, ...old.controls, old.finish];
-  let total = 0;
-  let legs = 0;
-  for (let i = 1; i < stops.length; i++) {
-    const d = planner.meters(stops[i - 1], stops[i]);
-    if (d > 1) {
-      total += d;
-      legs++;
-    }
-  }
-  const count = Math.max(6, Math.min(24, legs - 1 + Math.floor(rng() * 3) - 1));
-  const average = total / Math.max(1, legs);
+  const count = kind.controls[0] + Math.floor(rng() * (kind.controls[1] - kind.controls[0] + 1));
+  const km = kind.km[0] + rng() * (kind.km[1] - kind.km[0]);
+  const average = km * 1000 / (count + 1);
   let best = null;
   for (let strict = 1; strict >= 0.4 && !best; strict -= 0.3) {
     for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-      const course = planner.attempt(rng, count, average, strict);
+      const course = planner.attempt(rng, kind, count, average, strict);
       if (course && (!best || course.score > best.score)) best = course;
     }
   }
@@ -284,6 +322,9 @@ class Planner {
     } else {
       const edges = this.path(from, b);
       const used = new Set(edges);
+      // The junctions the fastest way passes, not counting where it starts and ends.
+      const passes = new Set();
+      for (let u = from.via[b]; u >= 0 && u !== a; u = from.via[u]) passes.add(u);
       const length = edges.reduce((sum, e) => sum + this.edgeLength[e], 0);
       const straight = this.meters(this.nodes[a], this.nodes[b]);
       const ways = [];
@@ -309,19 +350,22 @@ class Planner {
       }
       const detour = length / Math.max(1, straight);
       const shape = detour < 1.08 ? 0.2 : detour < 1.9 ? 1 : detour < 2.6 ? 0.5 : 0;
-      result = { ok: true, score: choice * 1.4 + shape * 0.6, time: best, edges: used, detour };
+      result = { ok: true, score: choice * 1.4 + shape * 0.6, time: best, edges: used, passes, detour };
     }
     this.legs.set(key, result);
     return result;
   }
 
   /** One course made by choosing control after control, with some chance in it; null if it got stuck. */
-  attempt(rng, count, average, strict) {
+  attempt(rng, kind, count, average, strict) {
     const minimum = Math.max(this.radius * 4 * this.mpp, 50);
     const start = this.nodes[this.start];
     const finish = this.nodes[this.finish];
     const chosen = [];
     const points = [start];
+    // The junctions the fastest ways of the legs so far pass: a later control there would be on their way.
+    const passed = new Set();
+    const [shortShare, middleShare] = kind.legs;
     let current = this.start;
     let score = 0;
     let total = 0;
@@ -329,19 +373,21 @@ class Planner {
       const last = k === count - 1;
       const here = this.nodes[current];
       const before = points.length > 1 ? points[points.length - 2] : null;
-      // A leg length to aim for: short, middle or long, as on a real course.
-      const pick = rng();
-      const target = average * (pick < 0.3 ? 0.5 : pick < 0.7 ? 1 : 1.7) * (0.85 + rng() * 0.3);
+      // A leg length to aim for: short, middle or long, as on a real course of the kind; the first leg not short.
+      const pick = k === 0 ? shortShare + rng() * (1 - shortShare) : rng();
+      const size = pick < shortShare ? 0.5 : pick < shortShare + middleShare ? 1 : 1.6 + rng() * (kind.longest - 1.6);
+      const target = average * size * (0.85 + rng() * 0.3);
       const options = [];
       for (const c of this.candidates) {
         if (chosen.includes(c)) continue;
         const p = this.nodes[c];
         const length = this.meters(here, p);
-        if (length < average * 0.3 * strict || length > average * (2.6 / strict)) continue;
+        if (length < average * 0.3 * strict || length > average * ((kind.longest + 0.3) / strict)) continue;
         if (points.some((q) => this.meters(p, q) < minimum) || this.meters(p, finish) < minimum) continue;
         const home = this.meters(p, finish);
         if (home > (count - k) * average * (1.7 / strict)) continue;
-        if (last && (home > average * (1.1 / strict) || home < Math.min(minimum * 1.5, average * 0.4))) continue;
+        // A short run-in from the last control to the finish, as at a real race.
+        if (last && (home > kind.runIn / strict || home < Math.min(minimum * 1.5, kind.runIn * 0.4))) continue;
         // Not back the way you came: the next leg turns at least 50° away from the one before.
         if (before && angleBetween(before, here, p) < 50 * strict) continue;
         // No control on the way: the leg keeps well clear of the other controls, and the control of the legs.
@@ -356,37 +402,44 @@ class Planner {
         for (let i = 1; i < points.length - 1; i++) if (cross(points[i - 1], points[i], here, p)) crossed++;
         if (crossed > (strict === 1 ? 1 : 3)) continue;
         const fit = Math.exp(-(((length - target) / (average * 0.45)) ** 2));
-        options.push({ c, length, cheap: fit + rng() * 0.5 - crossed * 1.5 });
+        const onWay = passed.has(c) ? 1.5 : 0;
+        options.push({ c, length, cheap: fit + rng() * 0.5 - crossed * 1.5 - onWay });
       }
       if (options.length === 0) return null;
       options.sort((p, q) => q.cheap - p.cheap);
       const looked = options.slice(0, CLOSE_LOOK).map((o) => ({ ...o, leg: this.leg(current, o.c) }))
         .filter((o) => o.leg.ok);
       if (looked.length === 0) return null;
+      const previous = k > 0 ? this.leg(chosen.length > 1 ? chosen[chosen.length - 2] : this.start, current) : null;
       for (const o of looked) {
         o.value = o.cheap + o.leg.score;
         // The next leg should not start along the way just skied.
-        if (k > 0) {
-          const previous = this.leg(chosen.length > 1 ? chosen[chosen.length - 2] : this.start, current);
+        if (previous) {
           const sharedEdges = [...o.leg.edges].filter((e) => previous.edges.has(e)).length;
           o.value -= Math.min(1, sharedEdges / Math.max(1, o.leg.edges.size)) * 1.2;
         }
+        // Nor should its fastest way go through another control.
+        if (chosen.some((c) => o.leg.passes.has(c)) || o.leg.passes.has(this.finish)) o.value -= 1.5;
       }
       looked.sort((p, q) => q.value - p.value);
       const next = looked[Math.min(looked.length - 1, Math.floor(rng() * rng() * 3))];
       chosen.push(next.c);
       points.push(this.nodes[next.c]);
+      for (const node of next.leg.passes) passed.add(node);
       score += next.value;
       total += next.length;
       current = next.c;
     }
     const home = this.leg(current, this.finish);
     if (!home.ok) return null;
+    if (chosen.some((c) => home.passes.has(c))) score -= 1.5;
     total += this.meters(this.nodes[current], finish);
-    // About the length asked for, and legs that do not cross each other too often.
+    // About the length asked for, legs that do not cross each other too often, and the map well used.
     const wanted = average * (count + 1);
     score -= Math.abs(total - wanted) / wanted * count * 0.8;
     score -= crossings(points.concat([finish])) * 1.2;
+    const cells = new Set(points.map((q) => `${Math.floor(q.x * this.mpp / average)},${Math.floor(q.y * this.mpp / average)}`));
+    score += cells.size * 0.15;
     return { controls: chosen, score };
   }
 }
@@ -487,7 +540,7 @@ function shuffled(n, rng) {
 // ------------------------------------------------------------------------------------------- the preview
 
 /** A picture of the course on its map for the course list, at most `width` pixels wide. */
-export function drawPreview(course, canvas, width = 900) {
+export function drawPreview(course, canvas, width = 800) {
   const scale = Math.min(1, width / course.width);
   canvas.width = Math.round(course.width * scale);
   canvas.height = Math.round(course.height * scale);
@@ -495,7 +548,7 @@ export function drawPreview(course, canvas, width = 900) {
   g.scale(scale, scale);
   g.drawImage(course.map, 0, 0, course.width, course.height);
   const { start, controls, finish, controlRadius: r, finishRadius } = course.layout;
-  const line = Math.max(2 / scale * 0.8, r * 0.14);
+  const line = Math.max(3.5 / scale, r * 0.16);
   g.strokeStyle = 'rgb(177, 97, 254)';
   g.fillStyle = 'rgb(177, 97, 254)';
   g.lineWidth = line;
@@ -526,11 +579,13 @@ export function drawPreview(course, canvas, width = 900) {
     g.arc(p.x, p.y, radius, 0, 2 * Math.PI);
     g.stroke();
   };
-  controls.forEach((p) => ring(p, r));
-  ring(finish, finishRadius);
-  ring(finish, finishRadius * 0.7);
-  g.font = `bold ${Math.round(Math.max(r * 1.4, 11 / scale))}px system-ui, sans-serif`;
+  // Rings at least a few pixels large, so the course is easy to see in a small picture.
+  const shown = Math.max(r, 9 / scale);
+  controls.forEach((p) => ring(p, shown));
+  ring(finish, Math.max(finishRadius, shown * 1.2));
+  ring(finish, Math.max(finishRadius, shown * 1.2) * 0.7);
+  g.font = `bold ${Math.round(Math.max(r * 1.4, 22 / scale))}px system-ui, sans-serif`;
   g.textAlign = 'left';
   g.textBaseline = 'bottom';
-  controls.forEach((p, i) => g.fillText(String(i + 1), p.x + r * 0.8, p.y - r * 0.8));
+  controls.forEach((p, i) => g.fillText(String(i + 1), p.x + shown * 0.8, p.y - shown * 0.8));
 }

@@ -588,3 +588,10 @@ h1, h2, h3 { margin: 0; }
 .multi-header .fullscreen-toggle { margin-right: 8px; }
 
 .preview canvas.made-preview { max-width: 100%; max-height: 62vh; border-radius: 8px; object-fit: contain; display: block; margin: 0 auto; }
+
+.pop-wrap { position: relative; }
+.pop-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: flex; flex-direction: column; gap: 6px;
+  min-width: 250px; padding: 8px; background: #fff; border-radius: 12px; box-shadow: 0 8px 24px rgba(20, 50, 90, 0.2); }
+.pop-menu[hidden] { display: none; }
+.pop-menu .btn { display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
+.pop-menu .btn small { font-weight: 400; opacity: 0.75; }

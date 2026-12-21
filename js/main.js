@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS } from './online/protocol.js';
 import { GAME_SPEEDS } from './gameSpeed.js';
 import { MAX_PADS } from './gamepads.js';
 import { loadCatalog, loadCourse } from './course.js';
-import { generatedId, generatedTitle, baseCourseOf, drawPreview } from './dailyCourse.js';
+import { dailyId, randomId, generatedTitle, baseCourseOf, drawPreview } from './dailyCourse.js';
 import { startRace, SkiingMode, isTouchDevice } from './race.js';
 import { showLobby, startMultiplayer } from './multiplayer.js';
 import { mirrorCourse } from './mirror.js';
@@ -132,8 +132,22 @@ async function showCourses(kind) {
             : 'Välj tävlingstyp, år, tävling, klass och bana. Kartan visas bredvid.'}</div>
         </div>
         <div class="select-actions">
-          <button class="btn" data-action="daily" title="En ny bana som spelet lägger på en av kartorna – ny varje dag, samma för alla">📅 Dagens bana</button>
-          <button class="btn" data-action="random" title="Väljer en bana på måfå bland alla">🎲 Slumpa bana</button>
+          <div class="pop-wrap">
+            <button class="btn" data-action="daily" aria-expanded="false"
+              title="Nya banor som spelet lägger på kartorna – nya varje dag, samma för alla">📅 Dagens bana ▾</button>
+            <div class="pop-menu" data-menu="daily" hidden>
+              <button class="btn" data-daily="sprint"><b>Dagens sprint</b><small>ca 3 km, 8–12 kontroller</small></button>
+              <button class="btn" data-daily="medel"><b>Dagens medeldistans</b><small>ca 7,5 km, 14–20 kontroller</small></button>
+              <button class="btn" data-daily="lang"><b>Dagens långdistans</b><small>ca 16 km, 20–28 kontroller</small></button>
+            </div>
+          </div>
+          <div class="pop-wrap">
+            <button class="btn" data-action="random" aria-expanded="false">🎲 Slumpa bana ▾</button>
+            <div class="pop-menu" data-menu="random" hidden>
+              <button class="btn" data-random="existing"><b>En av banorna</b><small>en riktig tävlingsbana på måfå</small></button>
+              <button class="btn" data-random="new"><b>En ny bana</b><small>som spelet lägger på en karta</small></button>
+            </div>
+          </div>
           <button class="btn" data-action="back">← Tillbaka</button>
         </div>
       </header>
@@ -173,15 +187,31 @@ async function showCourses(kind) {
       className: pick.cls.name, courseId: pick.course.id, made: null });
     render();
   };
-  // Dagens bana: a course the game lays on one of the maps; shown instead of the lists' course.
-  const chooseMade = (period) => {
-    chosen.made = generatedId(period);
+  // Dagens bana and a new course on chance: courses the game lays on the maps; shown instead of the lists' course.
+  const chooseMade = (id) => {
+    chosen.made = id;
     render();
   };
-  app.querySelector('[data-action=random]').addEventListener('click', () => {
+  // The two buttons each open a small menu; a click anywhere else closes it.
+  const menus = [...app.querySelectorAll('.pop-wrap')];
+  const closeMenus = () => menus.forEach((m) => {
+    m.querySelector('.pop-menu').hidden = true;
+    m.querySelector('[aria-expanded]').setAttribute('aria-expanded', 'false');
+  });
+  menus.forEach((m) => m.querySelector('[aria-expanded]').addEventListener('click', (event) => {
+    event.stopPropagation();
+    const menu = m.querySelector('.pop-menu');
+    const open = menu.hidden;
+    closeMenus();
+    menu.hidden = !open;
+    event.currentTarget.setAttribute('aria-expanded', String(open));
+  }));
+  app.addEventListener('click', closeMenus);
+  app.querySelectorAll('[data-daily]').forEach((b) => b.addEventListener('click', () => chooseMade(dailyId(b.dataset.daily))));
+  app.querySelector('[data-random=existing]').addEventListener('click', () => {
     choose(allCourses[Math.floor(Math.random() * allCourses.length)]);
   });
-  app.querySelector('[data-action=daily]').addEventListener('click', () => chooseMade('day'));
+  app.querySelector('[data-random=new]').addEventListener('click', () => chooseMade(randomId()));
   const findCourse = () => {
     const category = categories.find((c) => c.key === chosen.category);
     const year = category?.years.find((y) => y.year === chosen.year);

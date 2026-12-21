@@ -34,8 +34,9 @@ export class TrailBots {
   /**
    * @param course the course (map, trails and trail network)
    * @param seed the same seed gives the same motionärer, such as one made from the course id
+   * @param share how many of the usual number there are (fewer in the Xbox split screen)
    */
-  constructor(course, seed) {
+  constructor(course, seed, share = 1) {
     this.mpp = course.metersPerPixel;
     const graph = course.graph;
     if (!graph) {
@@ -64,7 +65,8 @@ export class TrailBots {
       }
     }
     const rng = random(seed);
-    const count = meters < 150 ? 0 : Math.max(2, Math.min(BOT_RULES.most, Math.floor(meters / BOT_RULES.metersEach)));
+    const usual = Math.max(2, Math.min(BOT_RULES.most, Math.floor(meters / BOT_RULES.metersEach)));
+    const count = meters < 150 ? 0 : Math.max(1, Math.round(usual * share));
     this.bots = Array.from({ length: count }, (_, id) => {
       const edge = wide[Math.floor(rng() * wide.length)];
       const [least, most] = BOT_RULES.speedKmh;

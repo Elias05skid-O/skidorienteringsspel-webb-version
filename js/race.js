@@ -158,6 +158,7 @@ const OTHERS_ALPHA = 0.45;
  *   spares            places with spare equipment, drawn on the map: [{ x, y }]
  *   speedFactor       the game speed, a factor on the normal speed (see gameSpeed.js)
  *   trailOverride (at, trail) → the trail type to ski at, such as a trail made during the race
+ *   botShare, botScale how many motionärer there are and how large they are drawn, compared with usual (1)
  */
 class Race {
   constructor(root, course, mode, ergBoost, onBack, options = {}) {
@@ -178,7 +179,7 @@ class Race {
     // Motionärer on the wide trails, to keep away from (trailBots.js); only when skiing freely, where one can
     // steer round them. Each race has its own, all in the same places at the same time.
     this.bots = mode === SkiingMode.FREE && options.bots !== false && course.graph?.edges.length
-      ? new TrailBots(course, seedOf(course.id)) : null;
+      ? new TrailBots(course, seedOf(course.id), options.botShare ?? 1) : null;
     this.botSeconds = 0;
     this.others = [];
     this.paused = false;
@@ -1404,7 +1405,8 @@ class Race {
    * seven meters, and never smaller than about 32 pixels on the screen, so they are easy to see and keep away from.
    */
   drawBots(g) {
-    const size = Math.max(7 / this.course.metersPerPixel, 32 / Math.max(0.05, this.cameraZoom));
+    const scale = this.options.botScale ?? 1;
+    const size = Math.max(7 * scale / this.course.metersPerPixel, 32 * scale / Math.max(0.05, this.cameraZoom));
     for (const bot of this.botPlaces()) {
       g.save();
       g.translate(bot.x, bot.y);

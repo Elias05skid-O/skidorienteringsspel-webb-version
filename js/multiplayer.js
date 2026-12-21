@@ -215,6 +215,9 @@ class MultiplayerRace {
     this.races = players.map((p, i) => startPlayerRace(parts[i], course,
       { name: `Spelare ${p.number}`, color: p.color, padName: p.padName, pad: this.pads[i] },
       { speedFactor: gameSpeed(settings.speed).factor,
+        // The parts of the screen are small: fewer motionärer, drawn smaller.
+        botShare: 0.4,
+        botScale: 0.6,
         ...(gadgets ? {
           highlightControls: places.gadgetControls,
           spares: places.spares,
