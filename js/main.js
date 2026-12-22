@@ -5,7 +5,7 @@ import { MAX_PADS, readPads } from './gamepads.js';
 import { loadCatalog, loadCourse } from './course.js';
 import { dailyId, randomId, generatedTitle, drawPreview, KINDS } from './dailyCourse.js';
 import { showHelp, isNewPlayer } from './help.js';
-import { isTopplistaCourse, topplista, saveRun, routeOf, currentPlayer, friendAsks, invites, answerInvite,
+import { isTopplistaCourse, topplista, saveDailyRun, routeOf, currentPlayer, friendAsks, invites, answerInvite,
   onAccountChange, fairSettings, dailyWins } from './topplista.js';
 import { startRace, SkiingMode, isTouchDevice, canFullscreen, toggleFullscreen, openedAsApp } from './race.js';
 import { mirrorCourse } from './mirror.js';
@@ -638,9 +638,7 @@ async function play(courseId, mode, ergBoost, back) {
     competition: true,
     // The standard speed of the races against others (DEFAULT_SETTINGS).
     speedFactor: GAME_SPEEDS[DEFAULT_SETTINGS.speed].factor,
-    // Only a time on the course everyone skis (kept on the server, see loadGenerated) goes on the topplista.
-    onFinish: (run) => (course.shared ? saveRun(courseId, run, course.layout.controls)
-      : Promise.resolve('Dagens bana kunde inte hämtas från servern, så tiden kom inte med på topplistan.')),
+    onFinish: (run) => saveDailyRun(course, run),
     resultLink: { label: '🏆 Se topplistan', action: back },
   } : {};
   stopCurrent = startRace(app, course, mode, ergBoost, back, options);

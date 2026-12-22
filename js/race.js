@@ -200,6 +200,7 @@ const OTHERS_ALPHA = 0.45;
  *   botShare, botScale how many motionärer there are and how large they are drawn, compared with usual (1)
  *   competition       a race for the topplista (see topplista.js): the speed is the same for everyone (kraft and
  *                     tempo cannot be changed, as against others), and the way skied is recorded
+ *   record            the way skied is recorded (for the topplista), in a race against others
  *   onFinish          called at the finish with { seconds, splits, route } (route: see recordRoute); may give
  *                     back a promise of a sentence for the result box
  *   resultLink        { label, action }: one more button in the result box, such as to the topplista
@@ -215,6 +216,8 @@ class Race {
     this.player = options.player ?? null;
     this.managed = !!options.managed;
     this.competition = !!options.competition;
+    // The way skied is recorded for the topplista: alone (competition) and on Dagens bana against others (record).
+    this.recording = this.competition || !!options.record;
     // Dagens bana anywhere (see DAILY_SETTINGS): the same terms for everyone, also in races against others.
     this.fair = this.competition || !!options.fair;
     this.distanceFactor = isSprint(course) ? SPRINT_SPEED : 1;
@@ -819,7 +822,7 @@ class Race {
       this.effects.update(realSeconds);
       const after = this.progress.punchTimes.length;
       for (let i = before; i < after; i++) this.options.onPunch?.(i);
-      if (this.competition) this.recordRoute();
+      if (this.recording) this.recordRoute();
       if (this.finished) {
         this.finishNote = this.options.onFinish?.({ seconds: this.skier.raceSeconds,
           splits: [...this.progress.punchTimes], route: this.route }) ?? null;
@@ -1955,12 +1958,14 @@ class Race {
           <div class="result-title">Mål!</div>
           <div class="result-time">${formatTime(time)}</div>
           <div>${escapeHtml(this.options.resultHint ?? '')}</div>
+          ${this.finishNote ? '<div class="result-note">Sparar tiden …</div>' : ''}
           ${(this.options.resultActions ?? []).map((a, i) => `<button class="btn primary" data-action-index="${i}">${escapeHtml(a.label)}</button>`).join('')}
         </div>`;
       this.resultBox.querySelectorAll('[data-action-index]').forEach((b) => {
         b.addEventListener('pointerdown', (e) => e.stopPropagation());
         b.addEventListener('click', () => this.options.resultActions[Number(b.dataset.actionIndex)].action());
       });
+      this.showFinishNote();
       this.resultBox.classList.remove('hidden');
       return;
     }
@@ -1978,13 +1983,17 @@ class Race {
       </div>`;
     this.resultBox.querySelector('[data-result=again]').addEventListener('click', () => this.startOver());
     this.resultBox.querySelector('[data-result=link]')?.addEventListener('click', () => this.options.resultLink.action());
-    const note = this.resultBox.querySelector('.result-note');
-    if (note) {
-      Promise.resolve(this.finishNote).then((text) => { note.textContent = text || ''; },
-        (e) => { note.textContent = `Kunde inte spara tiden: ${e.message}`; });
-    }
+    this.showFinishNote();
     this.resultBox.querySelector('[data-result=back]').addEventListener('click', () => this.back());
     this.resultBox.classList.remove('hidden');
+  }
+
+  /** What became of the time (onFinish), such as its place on the topplista, once it is known. */
+  showFinishNote() {
+    const note = this.resultBox.querySelector('.result-note');
+    if (!note) return;
+    Promise.resolve(this.finishNote).then((text) => { note.textContent = text || ''; },
+      (e) => { note.textContent = `Kunde inte spara tiden: ${e.message}`; });
   }
 }
 

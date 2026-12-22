@@ -15,7 +15,7 @@ import { spareAt } from './spares.js';
 import { TrailType } from '../course.js';
 import { displayName } from '../skiers.js';
 import { escapeHtml } from '../format.js';
-import { fairSettings } from '../topplista.js';
+import { fairSettings, saveDailyRun } from '../topplista.js';
 import { gameSpeed } from '../gameSpeed.js';
 import { BOT_RULES } from '../trailBots.js';
 
@@ -119,6 +119,8 @@ class OnlineGame {
       spares: this.spares,
       speedFactor: gameSpeed(this.settings.speed).factor,
       fair: this.settings.daily,
+      // Dagens bana: the time goes on the topplista if it is this player's best (signed in on this device).
+      ...(this.settings.daily ? { record: true, onFinish: (run) => saveDailyRun(course, run) } : {}),
       trailOverride: (at, trail) => this.trailAt(at, trail),
     });
     this.race.waitAtStart();

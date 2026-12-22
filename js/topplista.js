@@ -286,6 +286,18 @@ export async function saveRun(courseId, run, controls) {
 }
 
 /**
+ * Saves a race on Dagens bana, wherever it was skied (alone, with Xbox controllers or in a room): only on the
+ * course everyone skis, kept on the server (course.shared, see loadGenerated).
+ * @returns a promise of a sentence for the result box
+ */
+export function saveDailyRun(course, run) {
+  if (!course.shared) {
+    return Promise.resolve('Dagens bana kunde inte hämtas från servern, så tiden kom inte med på topplistan.');
+  }
+  return saveRun(course.id, run, course.layout.controls);
+}
+
+/**
  * Everyone's best on a course, fastest first: [{ userId, username, seconds, splits, mine, friend }]. Offline,
  * only this device's own best.
  */

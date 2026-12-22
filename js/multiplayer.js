@@ -10,6 +10,7 @@ import { leaderboard, showLeaderboard } from './leaderboard.js';
 import { PadGadgets, GADGET_HELP, chooseGadgetPlaces } from './padGadgets.js';
 import { gameSpeed } from './gameSpeed.js';
 import { DEFAULT_SETTINGS } from './online/protocol.js';
+import { saveDailyRun, currentPlayer } from './topplista.js';
 
 
 /** What the controller does in the race. */
@@ -160,7 +161,12 @@ export function startMultiplayer(app, course, players, onNewCourse, onQuit, sett
 
 /** The settings in words, as in the waiting room of a room. */
 function settingsText(settings) {
-  if (settings.daily) return 'Dagens bana – samma för alla: utan prylar och boost, normal fart';
+  if (settings.daily) {
+    const me = currentPlayer();
+    return `Dagens bana – samma för alla: utan prylar och boost, normal fart. ${me
+      ? `Spelare 1 är ${me.username}: tiden kommer med på topplistan om den är ens bästa.`
+      : 'Logga in så kommer Spelare 1:s tid med på topplistan.'}`;
+  }
   return [settings.gadgets ? 'Med prylar' : 'Utan prylar', `${gameSpeed(settings.speed).name} fart`,
     ...(settings.mirror ? ['Spegelvänd karta'] : [])].join(' · ');
 }
@@ -215,10 +221,12 @@ class MultiplayerRace {
     this.gadgets = places ? new PadGadgets(course, players, places, parts) : null;
     const gadgets = this.gadgets;
     this.races = players.map((p, i) => startPlayerRace(parts[i], course,
-      { name: `Spelare ${p.number}`, color: p.color, padName: p.padName, pad: this.pads[i] },
+      { name: settings.daily && i === 0 && currentPlayer() ? currentPlayer().username : `Spelare ${p.number}`, color: p.color, padName: p.padName, pad: this.pads[i] },
       { speedFactor: gameSpeed(settings.speed).factor,
-        // Dagens bana: the same terms as everywhere (no boost, no motionärer).
+        // Dagens bana: the same terms as everywhere (no boost, no motionärer). One account is signed in on the
+        // device: Spelare 1's time is theirs, and goes on the topplista if it is their best.
         fair: Boolean(settings.daily),
+        ...(settings.daily && i === 0 ? { record: true, onFinish: (run) => saveDailyRun(course, run) } : {}),
         // The parts of the screen are small: fewer motionärer, drawn smaller.
         botShare: 0.4,
         botScale: 0.5,
