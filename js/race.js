@@ -22,6 +22,7 @@ import { SpeedEffects } from './effects.js';
 import { TrailAssist } from './trailAssist.js';
 import { showHelp } from './help.js';
 import { TrailBots, BOT_RULES, crashSecondsAt } from './trailBots.js';
+import { readPads, Button } from './gamepads.js';
 
 export const SkiingMode = {
   FREE: { key: 'FREE', short: 'Fri åkning', description: 'gena där du vill', speedFactor: 1.0 },
@@ -652,6 +653,52 @@ class Race {
     this.started = true;
   }
 
+  /**
+   * Choosing the way with an Xbox controller where the trails are followed (the SkiErg mode, and Följ spåren):
+   * the right stick to the right = right in the next junction, to the left = left, down = turn round, up =
+   * straight on; or the buttons Y = right, A = left, B = turn round, X = straight on. Each push or press counts
+   * once. Any controller connected may be used.
+   */
+  readTrailPad() {
+    const pads = readPads();
+    const before = this.padsBefore ?? new Map();
+    const now1 = new Map();
+    const PUSH = 0.6;
+    const RELEASE = 0.35;
+    for (const p of pads) {
+      const last = before.get(p.index);
+      // Newly found (the browser shows a controller after its first press): that press only finds it.
+      if (!last) {
+        this.showMessage(`🎮 ${p.name} ansluten – höger spak eller Y höger · A vänster · B vänd`, 4);
+        now1.set(p.index, { stick: Math.hypot(p.rightX, p.rightY) >= RELEASE ? 'held' : null, pressed: p.pressed });
+        continue;
+      }
+      // The stick: one way at a time, counted when pushed out past PUSH, and again only after coming back in.
+      let stick = last.stick;
+      const x = p.rightX;
+      const y = p.rightY;
+      if (stick && Math.hypot(x, y) < RELEASE) stick = null;
+      let choice = null;
+      if (!stick && Math.hypot(x, y) >= PUSH) {
+        stick = Math.abs(x) >= Math.abs(y) ? (x > 0 ? 'right' : 'left') : (y > 0 ? 'down' : 'up');
+        choice = stick;
+      }
+      const pressed = (button) => p.pressed.has(button) && !last.pressed.has(button);
+      if (pressed(Button.Y)) choice = 'right';
+      if (pressed(Button.A)) choice = 'left';
+      if (pressed(Button.B)) choice = 'down';
+      if (pressed(Button.X)) choice = 'up';
+      if (choice) {
+        const [dx, dy] = { right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1] }[choice];
+        this.directionPressed(dx, dy);
+        this.showMessage({ right: 'Höger i nästa korsning', left: 'Vänster i nästa korsning', down: 'Vänder',
+          up: 'Rakt fram i nästa korsning' }[choice], 1.5);
+      }
+      now1.set(p.index, { stick, pressed: p.pressed });
+    }
+    this.padsBefore = now1;
+  }
+
   directionPressed(dx, dy) {
     if (this.mode !== SkiingMode.TRAILS || this.finished) return;
     if (dx < 0) this.follower.plan(Turn.LEFT);
@@ -725,6 +772,7 @@ class Race {
     const found = this.course.trailAt(at.x, at.y);
     const trail = this.options.trailOverride ? this.options.trailOverride(at, found) : found;
     let grade;
+    if (!this.player && this.mode === SkiingMode.TRAILS) this.readTrailPad();
     if (this.player) grade = this.skiWithPad(at, trail, seconds, realSeconds);
     else if (this.erg) grade = this.skiWithErg(at, seconds, t);
     else if (this.mode === SkiingMode.TRAILS) grade = this.skiAlongTrail(at, trail, seconds);
@@ -1076,12 +1124,13 @@ class Race {
       const keys = touch
         ? 'Tryck vänster / höger del av skärmen för väg i nästa korsning  ·  övre = rakt fram  ·  nedre = vänd'
         : 'A / ← vänster och D / → höger i nästa korsning  ·  W / ↑ rakt fram  ·  S / ↓ vänd  ·  R börja om';
+      const pad = '  ·  🎮 Xbox: höger spak, eller Y höger · A vänster · B vänd';
       const pull = touch ? 'Drag-knappen' : 'mellanslag';
       this.help = connected
         ? ['SkiErg ansluten – dra i SkiErgen för att börja  ·  ta kontrollerna i ordning',
-          'Dra i SkiErgen för att åka  ·  ' + keys]
+          'Dra i SkiErgen för att åka  ·  ' + keys + pad]
         : [`INGEN SKIERG ANSLUTEN – tryck på ${pull} för att åka (varje tryck = ett drag)`,
-          `Ingen SkiErg: ${pull} = ett drag  ·  ` + keys];
+          `Ingen SkiErg: ${pull} = ett drag  ·  ` + keys + pad];
     } else if (this.mode === SkiingMode.TRAILS) {
       this.help = touch
         ? ['Tryck på Åk för att börja  ·  ta kontrollerna i ordning',

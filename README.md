@@ -18,6 +18,7 @@ python3 -m http.server 8000
 **Pekskärm**
 - *Fri åkning*: styr med spaken nere till vänster. Hållet du drar åt (på skärmen) är hållet du åker, och ju längre ut desto fortare (upp till *Fart*). Släpp så stannar du.
 - *Följ spåren* och *SkiErg*: tryck på vänster/höger del av skärmen för vänster/höger i nästa korsning, övre delen = rakt fram, nedre = vänd. Knappen *Åk/Stanna* ersätter mellanslag; i SkiErg-läget utan SkiErg är *Drag* ett drag.
+- *SkiErg* och *Följ spåren* med en Xbox-kontroll (`readTrailPad` i `js/race.js`): höger spak åt höger = höger i nästa korsning, åt vänster = vänster, nedåt = vänd, uppåt = rakt fram; eller knapparna Y = höger, A = vänster, B = vänd, X = rakt fram. Varje drag med spaken räknas en gång (den måste tillbaka mot mitten innan nästa). Tryck på en knapp på kontrollen en gång så hittar webbläsaren den; SkiErg-banvalet visar om den är hittad.
 - Farten räknas ut automatiskt av underlag och lutning, som på datorn. Knappen *Fart −/+* (10–100 %, start 50 %) ändrar kraft och tempo på en gång: 10 % är kraft 10 % och tempo 2×, 100 % är kraft 100 % och tempo 16×. Nyp med två fingrar för att zooma.
 - Ingen meddelanderuta i mitten av skärmen: pilarna vid kanterna visar var man trycker.
 - Ingen rubrikrad: kartan tar hela skärmen. *Börja om* och *Välj en annan bana* ligger under ☰ uppe till höger, och precis till vänster om den finns en egen helskärmsknapp. Safari på iPhone kan inte visa helskärm, så där förklarar knappen hur man lägger spelet på hemskärmen; öppnat därifrån fyller det hela skärmen (och knappen syns inte).

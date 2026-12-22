@@ -26,7 +26,7 @@ export const supported = typeof navigator !== 'undefined' && typeof navigator.ge
 /**
  * The controllers connected now, as they are at this moment.
  * @returns {{index:number, name:string, pressed:Set<number>, leftX:number, leftY:number, rightX:number,
- *   leftTrigger:number, rightTrigger:number}[]}
+ *   rightY:number, leftTrigger:number, rightTrigger:number}[]}
  */
 export function readPads() {
   if (!supported) return [];
@@ -43,6 +43,7 @@ export function readPads() {
       leftX: g.axes[0] ?? 0,
       leftY: g.axes[1] ?? 0,
       rightX: g.axes[2] ?? 0,
+      rightY: g.axes[3] ?? 0,
       leftTrigger: value(LEFT_TRIGGER),
       rightTrigger: value(RIGHT_TRIGGER),
     });

@@ -1,7 +1,7 @@
 // The screens of the game: the start screen, the course list, loading, and the race. As in the Mac game.
 import { DEFAULT_SETTINGS } from './online/protocol.js';
 import { GAME_SPEEDS } from './gameSpeed.js';
-import { MAX_PADS } from './gamepads.js';
+import { MAX_PADS, readPads } from './gamepads.js';
 import { loadCatalog, loadCourse } from './course.js';
 import { dailyId, randomId, generatedTitle, baseCourseOf, drawPreview, KINDS, mapName } from './dailyCourse.js';
 import { showHelp, isNewPlayer } from './help.js';
@@ -511,7 +511,20 @@ async function showCourses(kind) {
         <input type="range" min="0" max="${BOOST_STEPS.length - 1}" step="1">
         <div class="boost-labels"><span>Verklig</span><span>+100 %</span><span>+200 %</span><span>+300 %</span></div>
       </div>
+      <div class="erg-pad muted"></div>
       <button class="btn primary wide" data-start="erg">Starta med SkiErg</button>`;
+    // An Xbox controller chooses the way in the junctions (race.js readTrailPad): say whether one is found.
+    const padLine = area.querySelector('.erg-pad');
+    const showPad = () => {
+      if (!padLine.isConnected) return;
+      const pad = readPads()[0];
+      padLine.textContent = pad
+        ? `🎮 ${pad.name} hittad – välj väg med höger spak, eller Y höger · A vänster · B vänd`
+        : '🎮 Xbox-kontroll: tryck på en knapp på den, så kan du välja väg med höger spak eller Y höger · A vänster · B vänd';
+    };
+    showPad();
+    window.addEventListener('gamepadconnected', showPad);
+    window.addEventListener('gamepaddisconnected', showPad);
     const slider = area.querySelector('input');
     const boostText = area.querySelector('.boost-text');
     slider.value = String(BOOST_STEPS.indexOf(chosen.boost));
