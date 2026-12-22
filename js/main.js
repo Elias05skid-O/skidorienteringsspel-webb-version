@@ -7,7 +7,7 @@ import { dailyId, randomId, generatedTitle, baseCourseOf, drawPreview, KINDS, ma
 import { showHelp, isNewPlayer } from './help.js';
 import { isTopplistaCourse, topplista, saveRun, routeOf, currentPlayer, friendAsks, invites, answerInvite,
   onAccountChange, fairSettings } from './topplista.js';
-import { startRace, SkiingMode, isTouchDevice } from './race.js';
+import { startRace, SkiingMode, isTouchDevice, canFullscreen, toggleFullscreen, openedAsApp } from './race.js';
 import { mirrorCourse } from './mirror.js';
 import { bluetooth, ErgState, BOOST_STEPS, describeBoost, isDemo } from './erg.js';
 import { escapeHtml, paceText, formatTime } from './format.js';
@@ -512,8 +512,10 @@ async function showCourses(kind) {
         <div class="boost-labels"><span>Verklig</span><span>+100 %</span><span>+200 %</span><span>+300 %</span></div>
       </div>
       <div class="erg-pad muted"></div>
+      ${canFullscreen() && !openedAsApp() ? '<button class="btn" data-erg="fullscreen">⛶ Helskärm</button>' : ''}
       <button class="btn primary wide" data-start="erg">Starta med SkiErg</button>`;
     // An Xbox controller chooses the way in the junctions (race.js readTrailPad): say whether one is found.
+    area.querySelector('[data-erg=fullscreen]')?.addEventListener('click', () => toggleFullscreen());
     const padLine = area.querySelector('.erg-pad');
     const showPad = () => {
       if (!padLine.isConnected) return;

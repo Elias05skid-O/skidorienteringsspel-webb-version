@@ -1916,9 +1916,15 @@ export function canFullscreen() {
   return Boolean(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 }
 
-/** True when the game was opened from the home screen, and so fills the screen already. */
-function openedAsApp() {
-  return navigator.standalone === true || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+/**
+ * True when the game was opened from the home screen of a phone or tablet, and so fills the screen already. On a
+ * computer an installed app (in the Dock, or Chrome's Installera) opens in an ordinary window, so it still needs
+ * the full screen button.
+ */
+export function openedAsApp() {
+  if (navigator.standalone === true) return true;
+  if (!matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) return false;
+  return isTouchDevice() && window.innerWidth >= screen.width - 2 && window.innerHeight >= screen.height - 80;
 }
 
 export function toggleFullscreen() {
