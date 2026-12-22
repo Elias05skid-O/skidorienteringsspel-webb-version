@@ -114,13 +114,13 @@ export function showReplay(course, runners) {
       g.strokeStyle = '#fff';
       g.lineWidth = 2 * px;
       g.beginPath();
-      g.arc(p.x, p.y, (i === follow ? 9 : 7) * px, 0, 2 * Math.PI);
+      g.arc(p.x, p.y, (i === follow ? 12 : 9.5) * px, 0, 2 * Math.PI);
       g.fill();
       g.stroke();
       const label = r.username + (time >= r.seconds ? ` ${formatTime(r.seconds)}` : '');
       g.lineWidth = 3 * px;
-      g.strokeText(label, p.x + 10 * px, p.y - 8 * px);
-      g.fillText(label, p.x + 10 * px, p.y - 8 * px);
+      g.strokeText(label, p.x + 13 * px, p.y - 10 * px);
+      g.fillText(label, p.x + 13 * px, p.y - 10 * px);
     }
     clock.textContent = formatTime(time);
     slider.value = String(time);

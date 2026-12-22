@@ -35,6 +35,8 @@ const TEMPOS = [1, 2, 4, 8, 16];
 export const SPRINT_SPEED = 1.05;
 /** A sprint: a real one ("H21 Sprint – …") or one the game made ("Dagens sprint", "Slumpad sprint"). */
 export const isSprint = (course) => /\bsprint\b/i.test(course.name ?? '');
+/** How large the skiers' arrows are drawn, compared with the first size. */
+const SKIER_SIZE = 1.35;
 /** How often, in race seconds, the way skied is recorded in a competition (see recordRoute). */
 export const ROUTE_STEP = 0.5;
 const DEFAULT_TEMPO_INDEX = 2;
@@ -1829,7 +1831,7 @@ class Race {
     g.save();
     g.translate(at.x, at.y);
     g.rotate(heading);
-    g.scale(size, size);
+    g.scale(size * SKIER_SIZE, size * SKIER_SIZE);
     g.beginPath();
     g.moveTo(0, -14);
     g.lineTo(9, 10);
