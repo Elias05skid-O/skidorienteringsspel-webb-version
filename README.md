@@ -41,15 +41,21 @@ Banorna som spelet lägger efterliknar de riktiga banorna i spelet (`KINDS`):
 |---|---|---|---|---|
 | Sprint | 2,4–3,6 km | 8–13 | ca 125 m | 1 |
 | Medeldistans | 5–9 km | 14–20 | ca 140 m | 1 |
-| Långdistans | 14,8–18,5 km | 22–30 | ca 115 m | 1, eller 1–2 på en stor karta |
+| Långdistans | 14,8–18,5 km | 22–30 | ca 115 m | 1–4, så många som behövs |
 
-Måtten kommer från de 28 riktiga banorna i spelet: längd, antal kontroller, andelen korta, mellanlånga och långa sträckor, hur lång första sträckan är och inloppet. Långdistanserna får fler korta sträckor och en lång första sträcka. På en stor karta (spårnätet minst 5,5 km tvärs över, som Lillehammer) kan de tryckas på två kartor, och spelet visar en del i taget, som vid riktiga kartbyten; annars är det en karta. Långdistans läggs bara på kartor där spåren når minst 3,8 km tvärs över. Kartbytet läggs helst nära arenan, och sträckor på olika kartor får korsa varandra eftersom de aldrig syns samtidigt.
+Måtten kommer från de 28 riktiga banorna i spelet: längd, antal kontroller, andelen korta, mellanlånga och långa sträckor, hur lång första sträckan är och inloppet. Långdistanserna får fler korta sträckor och en lång första sträcka. Långdistans läggs bara på kartor där spåren når minst 3,8 km tvärs över.
+
+Långdistansen kan tryckas på flera kartor, och spelet visar en del i taget, som vid riktiga kartbyten (Svenska cupen 2026 hade tre och fyra kartor). Sträckor korsar aldrig varandra på samma karta, så med fler kartor får hela banan plats: alla kontroller och hela längden. Spelet provar en karta och två kartor, och tre eller fyra bara om kontroller ändå fick strykas. Varje extra karta och varje struken kontroll kostar i poängen (`EXTRA_MAP_COST`, `MISSING_CONTROL_COST`), så en karta till används bara när den ger en bättre bana. Sträckor på olika kartor får korsa varandra eftersom de aldrig syns samtidigt.
+
+Sista kontrollen väljs först, nära målet, som när en banläggare planerar inloppet. Banan läggs sedan mot den: kontrollerna dras hemåt i tid, och den tredje sista väljs bara om det finns en näst sista som fungerar mot den sista. Om ingen korsning ligger så nära målet (ett mål ute vid kanten av spåren, som i Arvidsjaur) blir inloppet så kort som kartan tillåter. Ett mål eller en start på en lös spårbit kopplas till spårnätet.
+
+`measureLayout` i `js/dailyCourse.js` mäter en bana som banläggaren ser den: längd, sträckor, vägval, omvägar, svängar, korsningar, sträckor genom andra kontroller, inlopp och hur mycket av kartan som används. Med den har spelets banor jämförts med de riktiga på samma kartor (4 banor per karta). Spelets banor ligger nu nära de riktiga i längd, antal kontroller, sträckornas variation, inlopp och första sträckan, med lite mer vägval och utan korsningar.
 
 Kartan väljs bland tävlingar av samma slag först. Den måste ha ett tillräckligt stort spårnät, och dagens banor går igenom kartorna i en blandad ordning. Den tryckta banan tas bort från kartbilden (`js/eraseWorker.js`). Start och mål är tävlingens.
 
 Kontrollerna sätts i spårkorsningar som klarar en hård kontroll, så att ingen kontroll hamnar ute i ingenstans:
 - bara riktiga spår räknas: en bit av spårnätet där under 85 % ligger på spår på kartan (en gissad förbindelse över öppen mark) tas bort
-- minst tre spår som är minst 15 m långa möts i korsningen
+- minst tre spår som är minst 15 m långa möts i korsningen (mätt fram till nästa korsning, och en korsning som kartläsningen delat i flera noder räknas som en)
 - korsningen hänger ihop med starten och målet över spår (inte en lös spårbit ute i terrängen)
 - det finns minst 450 m spår inom 120 m runt kontrollen
 - kontrollen ligger en bit in från kartans kant

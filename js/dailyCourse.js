@@ -20,19 +20,18 @@ import { loadCatalog, loadCourse, TrailType } from './course.js';
  *   runIn     the run-in from the last control to the finish, in meters: least, usual, most
  *   mapKm     how large the map's trail network must be, corner to corner, in km
  *   maps      which races' maps are used, the right kind first
- *   parts     long races on a big map (trails at least bigMapKm across) may be printed on 1–2 maps, one part
- *             shown at a time (race.js mapPart)
+ *   parts     long races may be printed on 1–4 maps, one part shown at a time (race.js mapPart), see makeLayout
  */
 export const KINDS = {
   sprint: { key: 'sprint', name: 'sprint', title: 'Sprint', km: [2.4, 3.6], controls: [8, 13],
-    legs: [0.29, 0.45, 0.26], short: 0.51, long: [1.35, 2.4], first: 1.05, runIn: [60, 125, 220],
+    legs: [0.29, 0.45, 0.26], short: 0.51, long: [1.35, 2.4], first: 0.95, runIn: [60, 125, 220],
     mapKm: 1.2, maps: ['Sprint', 'Medeldistans'] },
   medel: { key: 'medel', name: 'medeldistans', title: 'Medeldistans', km: [5, 9], controls: [14, 20],
-    legs: [0.33, 0.4, 0.27], short: 0.52, long: [1.35, 2.4], first: 1.1, runIn: [60, 140, 230],
+    legs: [0.33, 0.4, 0.27], short: 0.52, long: [1.35, 2.4], first: 1.0, runIn: [60, 140, 230],
     mapKm: 2.0, maps: ['Medeldistans', 'Långdistans', 'Sprint'] },
   lang: { key: 'lang', name: 'långdistans', title: 'Långdistans', km: [14.8, 18.5], controls: [22, 30],
-    legs: [0.41, 0.3, 0.29], short: 0.42, long: [1.35, 2.6], first: 1.8, runIn: [70, 115, 250],
-    mapKm: 3.8, maps: ['Långdistans', 'Medeldistans'], parts: [1, 2], bigMapKm: 5.5 },
+    legs: [0.41, 0.3, 0.29], short: 0.42, long: [1.35, 2.6], first: 1.6, runIn: [70, 115, 250],
+    mapKm: 3.8, maps: ['Långdistans', 'Medeldistans'], parts: [1, 4] },
 };
 
 const DAY_MS = 86400000;
@@ -41,12 +40,20 @@ const MONTHS = ['januari', 'februari', 'mars', 'april', 'maj', 'juni', 'juli', '
 
 /** How many courses are tried; the best one is kept. */
 const ATTEMPTS = 60;
+/** A long course on several maps has at least this many controls on each. */
+const MIN_PART_CONTROLS = 6;
+/** What a map more costs in the course's score (see makeLayout)… */
+const EXTRA_MAP_COST = 1.5;
+/** …and what each control left out costs. */
+const MISSING_CONTROL_COST = 1.2;
 /** An edge of the map's trail network is a real trail when this share of it lies on trail on the map… */
 const ON_TRAIL = 0.85;
 /** …and it is at least this long (meters). */
 const MIN_EDGE_METERS = 4;
 /** A control's junction needs three trails at least this long (meters) meeting there. */
 const JUNCTION_EDGE_METERS = 15;
+/** Junction nodes joined by a link this short (meters) are one junction. */
+const JUNCTION_LINK_METERS = 10;
 /** …and at least AROUND_METERS of trail within AROUND_RADIUS meters: not a lonely junction out in the terrain. */
 const AROUND_RADIUS = 120;
 const AROUND_METERS = 450;
@@ -208,42 +215,60 @@ function erasedCopy(image, reach = 1) {
 export function makeLayout(base, kind, rng) {
   const planner = new Planner(base);
   const old = base.layout;
-  let count = kind.controls[0] + Math.floor(rng() * (kind.controls[1] - kind.controls[0] + 1));
+  const asked = kind.controls[0] + Math.floor(rng() * (kind.controls[1] - kind.controls[0] + 1));
   const km = kind.km[0] + rng() * (kind.km[1] - kind.km[0]);
-  // A long course on a big map may be printed on two maps (where the part ends is planned first, about
-  // evenly); on a smaller map it is one.
-  const big = kind.parts && mapKm(base) >= kind.bigMapKm;
-  const parts = big ? kind.parts[0] + Math.floor(rng() * (kind.parts[1] - kind.parts[0] + 1)) : 1;
-  let exchanges = [];
-  let best = null;
-  // Legs never cross on one map: if no such course is found, the rules are eased and then fewer controls
-  // are tried, rather than letting legs cross.
-  const fewest = Math.max(6, kind.controls[0] - 8);
-  for (; count >= fewest && !best; count -= 2) {
-    const average = km * 1000 / (count + 1);
-    exchanges = [];
-    for (let p = 1; p < parts; p++) exchanges.push(Math.round(count * p / parts) - 1);
-    for (let strict = 1; strict >= 0.4 && !best; strict -= 0.3) {
-      for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-        const course = planner.attempt(rng, kind, count, average, strict, exchanges);
-        if (course && (!best || course.score > best.score)) best = course;
-      }
-    }
+  // A long course may be printed on more maps, one part shown at a time, as real long races are (Svenska
+  // cupen 2026: three and four maps): legs never cross on one map, so with more maps the whole course can be
+  // laid, every control and the full length, where one map has no room. One map first, then two; three and
+  // four only while controls still had to be left out. A map more costs a little, so it is only used when it
+  // makes a better course.
+  const most = kind.parts ? Math.min(kind.parts[1], Math.floor(asked / MIN_PART_CONTROLS)) : 1;
+  let chosen = null;
+  for (let parts = 1; parts <= Math.max(1, most); parts++) {
+    if (parts > 2 && chosen && chosen.count >= asked) break;
+    const found = search(planner, kind, asked, km, parts, rng);
+    if (!found) continue;
+    found.value = found.score - (parts - 1) * EXTRA_MAP_COST - (asked - found.count) * MISSING_CONTROL_COST;
+    if (!chosen || found.value > chosen.value) chosen = found;
   }
-  const controls = best ? best.controls.map((n) => ({ ...planner.nodes[n] })) : old.controls;
+  const controls = chosen ? chosen.controls.map((n) => ({ ...planner.nodes[n] })) : old.controls;
   const first = controls[0] ?? old.finish;
   return {
     ...old,
     controls,
     startHeading: Math.atan2(first.x - old.start.x, old.start.y - first.y),
     joinedLegs: new Set(),
-    mapExchanges: best ? exchanges : [],
+    mapExchanges: chosen ? chosen.exchanges : [],
     // The game draws the whole course itself (race.js mapPart), as the map has no course printed on it.
     drawn: true,
+    planned: { asked, got: chosen ? chosen.count : 0, parts: chosen ? chosen.parts : 1 },
   };
 }
 
-class Planner {
+/**
+ * The best course of a kind on some maps: as many controls as asked if it can be done, else fewer. Legs never
+ * cross on one map: if no such course is found, the rules are eased and then fewer controls are tried, rather
+ * than letting legs cross. Where each map ends is planned first, about evenly.
+ */
+function search(planner, kind, asked, km, parts, rng) {
+  const fewest = Math.max(6, kind.controls[0] - 8);
+  for (let count = asked; count >= fewest; count -= 2) {
+    const average = km * 1000 / (count + 1);
+    const exchanges = [];
+    for (let p = 1; p < parts; p++) exchanges.push(Math.round(count * p / parts) - 1);
+    let best = null;
+    for (let strict = 1; strict >= 0.4 && !best; strict -= 0.3) {
+      for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+        const course = planner.attempt(rng, kind, count, average, strict, exchanges);
+        if (course && (!best || course.score > best.score)) best = course;
+      }
+    }
+    if (best) return { ...best, count, exchanges, parts };
+  }
+  return null;
+}
+
+export class Planner {
   constructor(course) {
     this.course = course;
     this.mpp = course.metersPerPixel;
@@ -281,12 +306,61 @@ class Planner {
     // Controls at junctions of three real trails or more, each of them a real stretch and not a crumb, in the
     // network joined to the start and finish (not a piece of trail on its own out in the terrain), with trail
     // all round (not at the far end of the network), and a little in from the edges of the map.
-    const degree = new Array(n).fill(0);
+    // Each way out of a junction is measured along the trail to the next junction (through the points where the
+    // network only goes on), so a trail split in short pieces by the map reading still counts as one.
+    const goodAt = Array.from({ length: n }, () => []);
     graph.edges.forEach((e, i) => {
-      if (!this.good[i] || e.length * this.mpp < JUNCTION_EDGE_METERS) return;
-      degree[e.from]++;
-      degree[e.to]++;
+      if (!this.good[i]) return;
+      goodAt[e.from].push(i);
+      if (e.to !== e.from) goodAt[e.to].push(i);
     });
+    const armMeters = (node, first) => {
+      let meters = 0;
+      let at = node;
+      let e = first;
+      for (let hop = 0; hop < 50 && meters < JUNCTION_EDGE_METERS; hop++) {
+        const edge = graph.edge(e);
+        meters += edge.length * this.mpp;
+        at = edge.from === at ? edge.to : edge.from;
+        if (goodAt[at].length !== 2) break;
+        e = goodAt[at][0] === e ? goodAt[at][1] : goodAt[at][0];
+      }
+      return meters;
+    };
+    // A junction can be several nodes joined by short links (where the map reading split it): the ways out
+    // of all of them count, and the node nearest its middle is the junction.
+    const group = Array.from({ length: n }, (_, i) => i);
+    const root = (i) => (group[i] === i ? i : (group[i] = root(group[i])));
+    graph.edges.forEach((e, i) => {
+      if (this.good[i] && e.length * this.mpp <= JUNCTION_LINK_METERS && goodAt[e.from].length >= 3
+        && goodAt[e.to].length >= 3) group[root(e.from)] = root(e.to);
+    });
+    const members = new Map();
+    for (let i = 0; i < n; i++) {
+      if (goodAt[i].length < 2) continue;
+      const r = root(i);
+      if (!members.has(r)) members.set(r, []);
+      members.get(r).push(i);
+    }
+    const degree = new Array(n).fill(0);
+    for (const nodes of members.values()) {
+      let ways = 0;
+      for (const i of nodes) {
+        for (const e of goodAt[i]) {
+          const edge = graph.edge(e);
+          const other = edge.from === i ? edge.to : edge.from;
+          if (root(other) === root(i) && nodes.length > 1 && edge.length * this.mpp <= JUNCTION_LINK_METERS) continue;
+          if (armMeters(i, e) >= JUNCTION_EDGE_METERS) ways++;
+        }
+      }
+      const mx = nodes.reduce((sum, i) => sum + graph.nodes[i].x, 0) / nodes.length;
+      const my = nodes.reduce((sum, i) => sum + graph.nodes[i].y, 0) / nodes.length;
+      let middle = nodes[0];
+      for (const i of nodes) {
+        if (Math.hypot(graph.nodes[i].x - mx, graph.nodes[i].y - my) < Math.hypot(graph.nodes[middle].x - mx, graph.nodes[middle].y - my)) middle = i;
+      }
+      degree[middle] = ways;
+    }
     // The network the start is on; if the start is on a small piece of its own, the largest network.
     let reached = this.reachable(this.start);
     const inNetwork = (seen) => seen.reduce((sum, v, i) => sum + (v && i < n && degree[i] > 0 ? 1 : 0), 0);
@@ -299,7 +373,10 @@ class Planner {
         seen.forEach((v, j) => { if (v) done[j] = 1; });
         if (inNetwork(seen) > inNetwork(reached)) reached = seen;
       }
-      // Join the start and the finish straight to the nearest junction of that network, off the trails.
+    }
+    // The start or the finish on a piece of trail of its own (as the finish at the edge of the Arvidsjaur
+    // sprint map): joined straight to the nearest junction of the network, off the trails.
+    {
       const offSpeed = course.speedKmh(TrailType.NONE, 0) / 3.6;
       for (const node of [this.start, this.finish]) {
         if (reached[node]) continue;
@@ -325,6 +402,26 @@ class Planner {
     }
     this.trees = new Map();
     this.legs = new Map();
+  }
+
+  /** How near the finish the nearest junction that can take a control is, in meters. */
+  nearestToFinish(minimum) {
+    if (this.toFinish === undefined) {
+      const finish = this.nodes[this.finish];
+      this.toFinish = Infinity;
+      for (const c of this.candidates) {
+        const d = this.meters(this.nodes[c], finish);
+        if (d >= minimum && d < this.toFinish) this.toFinish = d;
+      }
+    }
+    return this.toFinish;
+  }
+
+  /** Why attempts failed, counted (for tuning). */
+  fail(why) {
+    this.failures = this.failures ?? {};
+    this.failures[why] = (this.failures[why] ?? 0) + 1;
+    return null;
   }
 
   meters(a, b) {
@@ -503,6 +600,7 @@ class Planner {
       }
       ways.sort((p, q) => p[0] - q[0]);
       let choice = 0;
+      let ratio = Infinity;
       for (const [via, v] of ways.slice(0, 30)) {
         const there = this.path(from, v);
         const back = this.path(to, v);
@@ -512,22 +610,98 @@ class Planner {
         const altLength = all.reduce((sum, e) => sum + this.edgeLength[e], 0);
         const shared = all.filter((e) => used.has(e)).reduce((sum, e) => sum + this.edgeLength[e], 0);
         if (altLength > 0 && shared / altLength < 0.45) {
-          const ratio = via / best;
+          ratio = via / best;
           choice = ratio < 1.04 ? 1 : ratio < 1.12 ? 0.8 : ratio < 1.2 ? 0.45 : 0.2;
           break;
         }
       }
       const detour = length / Math.max(1, straight);
       const shape = detour < 1.08 ? 0.2 : detour < 1.9 ? 1 : detour < 2.6 ? 0.5 : 0;
-      result = { ok: true, score: choice * 1.4 + shape * 0.6, time: best, edges: used, passes, detour };
+      result = { ok: true, score: choice * 1.4 + shape * 0.6, time: best, edges: used, passes, detour, choice, length };
     }
     this.legs.set(key, result);
     return result;
   }
 
+  /**
+   * Whether a junction can take the next control (all the rules of a real course); its distance from the last
+   * control in meters, or -1 if not.
+   */
+  allowed(c, state, plan) {
+    const { k, count, here, before, part, points, chosen, lastMap } = state;
+    const { average, strict, minimum, kind, lastControl, lastPoint, finish, runInMost, runInLeast } = plan;
+    const last = k === count - 1;
+    if (chosen.includes(c) || (!last && c === lastControl)) return this.no(plan, 1);
+    const p = this.nodes[c];
+    const length = this.meters(here, p);
+    if (length < average * 0.25 * strict || length > average * ((kind.long[1] + 0.5) / strict)) return this.no(plan, 2);
+    if (points.some((q) => this.meters(p, q) < minimum) || this.meters(p, finish) < (last ? runInLeast : minimum)) return this.no(plan, 3);
+    const home = this.meters(p, finish);
+    if (!last) {
+      const toLast = this.meters(p, lastPoint);
+      if (toLast < minimum || toLast > (count - 1 - k) * average * (1.7 / strict)) return this.no(plan, 4);
+      if (lastMap && (cross(here, p, lastPoint, finish) || segmentDistance(lastPoint, here, p) < this.radius * 2.2)) return this.no(plan, 5);
+      if (k === count - 2) {
+        // The second last control: the leg on to the last one must work too.
+        if (toLast < average * 0.25 * strict || angleBetween(here, p, lastPoint) < 50 * strict
+          || angleBetween(p, lastPoint, finish) < 40 * strict) return this.no(plan, 6);
+        let bad = false;
+        for (let i = 1; i < part.length && !bad; i++) bad = cross(part[i - 1], part[i], p, lastPoint);
+        for (let i = 0; i < part.length && !bad; i++) bad = segmentDistance(part[i], p, lastPoint) < this.radius * 2.2;
+        if (bad) return this.no(plan, 7);
+      }
+    }
+    // A short run-in from the last control to the finish, as at a real race.
+    if (last && (home > runInMost / strict || home < runInLeast)) return this.no(plan, 8);
+    // Not back the way you came: the next leg turns at least 50° away from the one before.
+    if (before && angleBetween(before, here, p) < 50 * strict) return this.no(plan, 9);
+    // No control on the way: the leg keeps well clear of the other controls, and the control of the legs.
+    if (part.slice(0, -1).some((q) => segmentDistance(q, here, p) < this.radius * 2.2)) return this.no(plan, 10);
+    let onLeg = false;
+    for (let i = 1; i < part.length - 1 && !onLeg; i++) {
+      onLeg = segmentDistance(p, part[i - 1], part[i]) < this.radius * 2.2;
+    }
+    if (onLeg) return this.no(plan, 11);
+    // No legs crossing each other on the same map (legs on different maps are never seen together).
+    let crossed = false;
+    for (let i = 1; i < part.length - 1 && !crossed; i++) crossed = cross(part[i - 1], part[i], here, p);
+    if (crossed) return this.no(plan, 12);
+    // The last leg and the run-in to the finish must not cross the others either.
+    if (last) {
+      const run = part.concat([p]);
+      let home = false;
+      for (let i = 1; i < run.length - 1 && !home; i++) home = cross(run[i - 1], run[i], p, finish);
+      if (home) return this.no(plan, 13);
+    }
+    return length;
+  }
+
+  /** Turns a junction down (see allowed); which rule did is counted when planner.debugWhy is set, for tuning. */
+  no(plan, why) {
+    if (plan.why) plan.why[why] = (plan.why[why] ?? 0) + 1;
+    return -1;
+  }
+
+  /** True if some junction can take the control after a control at c (see allowed). */
+  anyAllowed(c, state, plan) {
+    const p = this.nodes[c];
+    const part = state.exchange ? [p] : state.part.concat([p]);
+    const next = { ...state, k: state.k + 1, here: p, before: state.here, part, points: state.points.concat([p]),
+      chosen: state.chosen.concat([c]), lastMap: !plan.exchanges.some((e) => e >= state.k + 1), exchange: false };
+    for (const d of this.candidates) if (this.allowed(d, next, plan) >= 0) return true;
+    return false;
+  }
+
   /** One course made by choosing control after control, with some chance in it; null if it got stuck. */
   attempt(rng, kind, count, average, strict, exchanges = []) {
     const minimum = Math.max(this.radius * 4 * this.mpp, 50);
+    // A short run-in as at a real race; where no junction is that near the finish (a finish out at the edge of
+    // the trails), as short as the map allows.
+    // The run-in may be shorter than the least distance between controls: only clear of the finish circle.
+    const runInLeast = Math.max(kind.runIn[0], this.radius * 2.5 * this.mpp);
+    const nearest = this.nearestToFinish(runInLeast);
+    const runInMost = Math.max(kind.runIn[2], nearest * 1.35);
+    const runInUsual = Math.max(kind.runIn[1], nearest * 1.1);
     const start = this.nodes[this.start];
     const finish = this.nodes[this.finish];
     const chosen = [];
@@ -541,6 +715,23 @@ class Planner {
     let current = this.start;
     let score = 0;
     let total = 0;
+    // The last control is chosen first, as a course setter plans the run-in: near the finish, about as far as
+    // at a real race. The course is then laid towards it, so the last legs fit.
+    let lastControl = -1;
+    let lastValue = -Infinity;
+    for (const c of this.candidates) {
+      const p = this.nodes[c];
+      const home = this.meters(p, finish);
+      if (home < runInLeast || home > runInMost / strict || this.meters(p, start) < minimum) continue;
+      const value = 2 * Math.exp(-(((home - runInUsual) / runInUsual) ** 2)) + rng() * 0.5;
+      if (value > lastValue) {
+        lastValue = value;
+        lastControl = c;
+      }
+    }
+    if (lastControl < 0) return this.fail('ingen sista kontroll');
+    const lastPoint = this.nodes[lastControl];
+    const plan = { average, strict, minimum, kind, lastControl, lastPoint, finish, runInMost, runInLeast, exchanges, why: this.debugWhy };
     for (let k = 0; k < count; k++) {
       const last = k === count - 1;
       const exchange = exchanges.includes(k);
@@ -553,48 +744,31 @@ class Planner {
         : pick < shortShare ? kind.short : pick < shortShare + middleShare ? 1 : kind.long[0] + rng() * (kind.long[1] - kind.long[0]);
       const target = average * size * (0.85 + rng() * 0.3);
       const options = [];
-      for (const c of this.candidates) {
-        if (chosen.includes(c)) continue;
+      // On the last map the run-in is already planned: no leg may cross it.
+      const lastMap = !exchanges.some((e) => e >= k);
+      const state = { k, count, here, before, part, points, chosen, lastMap, exchange };
+      for (const c of (last ? [lastControl] : this.candidates)) {
+        const length = this.allowed(c, state, plan);
+        if (length < 0) continue;
         const p = this.nodes[c];
-        const length = this.meters(here, p);
-        if (length < average * 0.25 * strict || length > average * ((kind.long[1] + 0.5) / strict)) continue;
-        if (points.some((q) => this.meters(p, q) < minimum) || this.meters(p, finish) < minimum) continue;
         const home = this.meters(p, finish);
-        if (home > (count - k) * average * (1.7 / strict)) continue;
-        // A short run-in from the last control to the finish, as at a real race.
-        if (last && (home > kind.runIn[2] / strict || home < Math.min(minimum, kind.runIn[0]))) continue;
-        // Not back the way you came: the next leg turns at least 50° away from the one before.
-        if (before && angleBetween(before, here, p) < 50 * strict) continue;
-        // No control on the way: the leg keeps well clear of the other controls, and the control of the legs.
-        if (part.slice(0, -1).some((q) => segmentDistance(q, here, p) < this.radius * 2.2)) continue;
-        let onLeg = false;
-        for (let i = 1; i < part.length - 1 && !onLeg; i++) {
-          onLeg = segmentDistance(p, part[i - 1], part[i]) < this.radius * 2.2;
-        }
-        if (onLeg) continue;
-        // No legs crossing each other on the same map (legs on different maps are never seen together).
-        let crossed = false;
-        for (let i = 1; i < part.length - 1 && !crossed; i++) crossed = cross(part[i - 1], part[i], here, p);
-        if (crossed) continue;
-        // The last leg and the run-in to the finish must not cross the others either.
-        if (last) {
-          const run = part.concat([p]);
-          let home = false;
-          for (let i = 1; i < run.length - 1 && !home; i++) home = cross(run[i - 1], run[i], p, finish);
-          if (home) continue;
-        }
+        // The third last control: there must be a second last one that leads on to the last.
+        if (k === count - 3 && !this.anyAllowed(c, state, plan)) continue;
         const fit = Math.exp(-(((length - target) / (average * 0.45)) ** 2));
         const onWay = passed.has(c) ? 1.5 : 0;
-        // The map is exchanged at or near the arena, as at real long races.
+        // The map is exchanged a little towards the arena (on the real long races it is often out in the terrain).
         const atArena = exchange ? 1.5 * Math.exp(-((this.meters(p, arena) / average) ** 2)) : 0;
-        const runIn = last ? Math.exp(-(((home - kind.runIn[1]) / kind.runIn[1]) ** 2)) : 0;
-        options.push({ c, length, cheap: fit + rng() * 0.5 - onWay + atArena + runIn });
+        const runIn = last ? 2 * Math.exp(-(((home - runInUsual) / runInUsual) ** 2)) : 0;
+        // Heading home in time: a control much further from the last one than the legs left can take is worse.
+        const legsLeft = count - 1 - k;
+        const homing = legsLeft > 0 ? Math.max(0, this.meters(p, lastPoint) / (legsLeft * average) - 0.9) * 2 : 0;
+        options.push({ c, length, cheap: fit + rng() * 0.5 - onWay + atArena + runIn - homing });
       }
-      if (options.length === 0) return null;
+      if (options.length === 0) return this.fail(`inga kontroller ${k}/${count}`);
       options.sort((p, q) => q.cheap - p.cheap);
       const looked = options.slice(0, CLOSE_LOOK).map((o) => ({ ...o, leg: this.leg(current, o.c) }))
         .filter((o) => o.leg.ok);
-      if (looked.length === 0) return null;
+      if (looked.length === 0) return this.fail('ingen väg');
       const previous = k > 0 ? this.leg(chosen.length > 1 ? chosen[chosen.length - 2] : this.start, current) : null;
       for (const o of looked) {
         o.value = o.cheap + o.leg.score;
@@ -613,15 +787,15 @@ class Planner {
       for (const node of next.leg.passes) passed.add(node);
       if (exchange) {
         // A new map: the next part starts at this control.
+        // The ways of the legs before stay in the terrain: a control there is still on their way.
         partStart = points.length - 1;
-        passed.clear();
       }
       score += next.value;
       total += next.length;
       current = next.c;
     }
     const home = this.leg(current, this.finish);
-    if (!home.ok) return null;
+    if (!home.ok) return this.fail('ingen väg i mål');
     if (chosen.some((c) => home.passes.has(c))) score -= 1.5;
     total += this.meters(this.nodes[current], finish);
     // About the length asked for, legs that do not cross each other too often, and the map well used.
@@ -629,11 +803,81 @@ class Planner {
     score -= Math.abs(total - wanted) / wanted * count * 0.8;
     const all = points.concat([finish]);
     const ends = [0, ...exchanges.map((e) => e + 1), all.length - 1];
-    for (let i = 1; i < ends.length; i++) if (crossings(all.slice(ends[i - 1], ends[i] + 1)) > 0) return null;
+    for (let i = 1; i < ends.length; i++) if (crossings(all.slice(ends[i - 1], ends[i] + 1)) > 0) return this.fail('korsar');
     const cells = new Set(points.map((q) => `${Math.floor(q.x * this.mpp / average)},${Math.floor(q.y * this.mpp / average)}`));
     score += cells.size * 0.15;
     return { controls: chosen, score };
   }
+}
+
+/**
+ * Measures a course the way the course setter sees it, for comparing the courses it lays with real ones: the
+ * length, the legs (how long, how much they vary), route choice, how far round the fastest ways go, how sharply
+ * the course turns, legs crossing, legs along the way just skied or through other controls, and how much of
+ * the map is used.
+ */
+export function measureLayout(course, layout) {
+  const planner = new Planner(course);
+  const n = course.graph.nodes.length;
+  const nearestNode = (p) => {
+    let best = -1;
+    let bestD = Infinity;
+    for (let i = 0; i < n; i++) {
+      if (planner.adjacent[i].length === 0) continue;
+      const d = Math.hypot(planner.nodes[i].x - p.x, planner.nodes[i].y - p.y);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  };
+  const ids = [planner.start, ...layout.controls.map(nearestNode), planner.finish];
+  const points = [layout.start, ...layout.controls, layout.finish];
+  const lengths = [];
+  const legs = [];
+  for (let i = 1; i < ids.length; i++) {
+    lengths.push(planner.meters(points[i - 1], points[i]));
+    legs.push(planner.leg(ids[i - 1], ids[i]));
+  }
+  const km = lengths.reduce((a, b) => a + b, 0) / 1000;
+  const average = km * 1000 / lengths.length;
+  const ok = legs.filter((l) => l.ok);
+  const mean = (values) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : NaN);
+  const angles = [];
+  for (let i = 1; i < points.length - 1; i++) angles.push(angleBetween(points[i - 1], points[i], points[i + 1]));
+  let shared = 0;
+  let through = 0;
+  for (let i = 1; i < legs.length; i++) {
+    if (!legs[i].ok || !legs[i - 1].ok) continue;
+    const s = [...legs[i].edges].filter((e) => legs[i - 1].edges.has(e)).length;
+    shared += s / Math.max(1, legs[i].edges.size);
+  }
+  legs.forEach((l, i) => {
+    if (l.ok && ids.some((c, j) => j !== i && j !== i + 1 && j > 0 && j < ids.length - 1 && l.passes.has(c))) through++;
+  });
+  const exchanges = layout.mapExchanges ?? [];
+  const ends = [0, ...exchanges.map((e) => e + 1), points.length - 1];
+  let crossed = 0;
+  for (let i = 1; i < ends.length; i++) crossed += crossings(points.slice(ends[i - 1], ends[i] + 1));
+  const arena = { x: (layout.start.x + layout.finish.x) / 2, y: (layout.start.y + layout.finish.y) / 2 };
+  const sd = Math.sqrt(mean(lengths.map((l) => (l - average) ** 2)));
+  return {
+    km: +km.toFixed(2), controls: layout.controls.length, maps: ends.length - 1,
+    averageLeg: Math.round(average), longestLeg: Math.round(Math.max(...lengths)),
+    legSpread: +(sd / average).toFixed(2),
+    shortLegs: +(lengths.filter((l) => l < average * 0.7).length / lengths.length).toFixed(2),
+    longLegs: +(lengths.filter((l) => l > average * 1.3).length / lengths.length).toFixed(2),
+    routeChoice: +mean(ok.map((l) => l.choice)).toFixed(2),
+    goodChoice: +(ok.filter((l) => l.choice >= 0.8).length / Math.max(1, ok.length)).toFixed(2),
+    detour: +mean(ok.map((l) => l.detour)).toFixed(2),
+    sharpTurns: +(angles.filter((a) => a < 50).length / Math.max(1, angles.length)).toFixed(2),
+    turn: Math.round(mean(angles)),
+    sharedWithLast: +(shared / Math.max(1, legs.length - 1)).toFixed(2),
+    throughControls: through, crossings: crossed,
+    farthest: Math.round(Math.max(...points.map((p) => planner.meters(p, arena)))),
+    runIn: Math.round(lengths[lengths.length - 1]),
+    firstLeg: +(lengths[0] / average).toFixed(2),
+    exchangeFromArena: exchanges.length ? Math.round(mean(exchanges.map((e) => planner.meters(points[e + 1], arena)))) : null,
+    cells: new Set(points.map((q) => `${Math.floor(q.x * planner.mpp / 500)},${Math.floor(q.y * planner.mpp / 500)}`)).size,
+  };
 }
 
 function angleBetween(before, here, next) {
