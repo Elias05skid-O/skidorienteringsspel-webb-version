@@ -1,4 +1,5 @@
 // The screens of the game: the start screen, the course list, loading, and the race. As in the Mac game.
+import { setupMusic, musicButton } from './music.js';
 import { DEFAULT_SETTINGS } from './online/protocol.js';
 import { GAME_SPEEDS } from './gameSpeed.js';
 import { MAX_PADS, readPads } from './gamepads.js';
@@ -78,6 +79,7 @@ function showStart() {
     showCourses('solo');
   }));
   app.querySelector('[data-account]').addEventListener('click', () => openAccount(showStart));
+  app.querySelector('.start').prepend(musicButton('start-music'));
   showStartTopplista(today);
   // Friends who asked: a red number on the account button.
   if (currentPlayer()) {
@@ -214,6 +216,7 @@ async function showCourses(kind) {
       </div>
     </main>`);
   app.querySelector('[data-action=help]').addEventListener('click', () => showHelp(kind === 'solo' ? 'modes' : 'steer'));
+  app.querySelector('[data-action=help]').before(musicButton());
   app.querySelector('[data-action=back]').addEventListener('click',
     { room: () => roomChoice.onBack() }[kind] ?? showStart);
   const lists = Object.fromEntries([...app.querySelectorAll('[data-list]')].map((el) => [el.dataset.list, el]));
@@ -845,6 +848,7 @@ document.addEventListener('visibilitychange', () => {
 });
 onAccountChange(() => lookForInvites());
 lookForInvites();
+setupMusic();
 
 if (isDemo()) console.info('SkiErg-demo: Anslut SkiErg ger en påhittad SkiErg.');
 // A link to a room (?rum=K7MX) opens Spela flera på håll with the code filled in.

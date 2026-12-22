@@ -10,6 +10,7 @@
 // On a touch screen one Fart button, 10–100 %, sets both the effort and the tempo of the computer: 10 % is
 // effort 10 % at tempo 2×, 100 % is effort 100 % at tempo 16×, and it starts at 50 %. There is no message box
 // in the middle of the screen: it was in the way.
+import { toggleMusic } from './music.js';
 import { SPARE_SYMBOL } from './online/spares.js';
 import { Skier } from './skier.js';
 import { RaceProgress } from './raceProgress.js';
@@ -351,7 +352,8 @@ class Race {
     if (!items && this.touch && !this.managed) {
       items = [{ label: 'Börja om', action: () => this.startOver() },
         { label: 'Välj en annan bana', action: () => this.back() },
-        { label: 'Så spelar du', action: () => this.openHelp() }];
+        { label: 'Så spelar du', action: () => this.openHelp() },
+        { label: 'Musik på/av', action: () => toggleMusic() }];
     }
     return items;
   }

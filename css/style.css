@@ -780,3 +780,7 @@ h1, h2, h3 { margin: 0; }
 .push-button.dodge.near, .pad-push.dodge.near { border-color: rgb(30, 170, 70); box-shadow: 0 0 0 4px rgba(30, 170, 70, 0.35); }
 .dodge-bar.hidden { display: none; }
 .push-button.dodge b { font-size: 9px; }
+/* 🎵 music on/off (js/music.js) */
+.music-toggle { min-width: 44px; font-size: 18px; padding: 0 10px; }
+.start-music { position: absolute; top: 14px; left: 14px; }
+@media (max-width: 520px) { .start-music { top: 8px; left: 8px; } }

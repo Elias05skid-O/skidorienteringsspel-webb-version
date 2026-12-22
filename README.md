@@ -162,6 +162,10 @@ Vid start laddas bara det som behövs för startskärmen och för att åka själ
 dem. `index.html` förladdar startens moduler med `<link rel="modulepreload">`, så att de hämtas samtidigt och
 inte en i taget. Lägger du till en `import` i en av de modulerna, lägg till filen i listan där också.
 
+## Musik
+
+Spelet har en egen lugn vintermelodi (`js/music.js`), som spelet gör själv med webbläsarens ljud (Web Audio): mjuka ackord, en klockmelodi, ett lätt arpeggio, bas och lite bjällerklang, 16 takter i 72 slag i minuten som går runt. Inga ljudfiler, så den är helt egen och laddas direkt. Den börjar vid första trycket (webbläsare spelar inget ljud innan dess). 🎵/🔇 på startskärmen (uppe till vänster) och i banvalet stänger av och sätter på den, liksom M på tangentbordet och *Musik på/av* i ☰-menyn i loppet på mobil. Valet sparas på enheten. På iPhone hörs den inte när ljudlöst-knappen är på.
+
 ## Hjälp för nya spelare
 
 *❓ Så spelar du* (`js/help.js`) finns på startskärmen, i banvalet och i loppet (under loppet pausas spelet så
