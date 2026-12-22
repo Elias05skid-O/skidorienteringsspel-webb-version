@@ -27,7 +27,7 @@ import { readPads, Button } from './gamepads.js';
 
 export const SkiingMode = {
   FREE: { key: 'FREE', short: 'Fri åkning', description: 'gena där du vill', speedFactor: 1.0 },
-  TRAILS: { key: 'TRAILS', short: 'Följ spåren', description: 'välj väg i korsningarna', speedFactor: 1.5 },
+  TRAILS: { key: 'TRAILS', short: 'Följ spåren', description: 'välj väg i korsningarna (spåren läses in från kartan, så det kan vara lite buggigt – i vissa korsningar går det inte att svänga)', speedFactor: 1.5 },
 };
 
 const TEMPOS = [1, 2, 4, 8, 16];
