@@ -812,7 +812,10 @@ class Race {
     const seconds = realSeconds * this.tempo();
     this.lastFrame = t;
     const at = this.skier.position;
-    const found = this.course.trailAt(at.x, at.y);
+    // Skiing freely an open ski area (the green grid) is as fast as a wide trail; following the trails and with
+    // the SkiErg the map is read as before.
+    const free = this.player || (!this.erg && this.mode !== SkiingMode.TRAILS);
+    const found = free ? this.course.freeSkiingAt(at.x, at.y) : this.course.trailAt(at.x, at.y);
     const trail = this.options.trailOverride ? this.options.trailOverride(at, found) : found;
     let grade;
     if (!this.player && this.mode === SkiingMode.TRAILS) this.readTrailPad();

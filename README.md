@@ -162,6 +162,10 @@ Vid start laddas bara det som behövs för startskärmen och för att åka själ
 dem. `index.html` förladdar startens moduler med `<link rel="modulepreload">`, så att de hämtas samtidigt och
 inte en i taget. Lägger du till en `import` i en av de modulerna, lägg till filen i listan där också.
 
+## Grönt rutnät
+
+Det gröna rutnätet på kartan (ett stort preparerat område, som vid stadion och målet på Lugnet i Falun) känns igen av Mac-spelets kartläsning (`SkiAreas.java`): de många små hålen mellan de tunna gröna strecken, tätt ihop. Exporten skriver in det i `trails.png` (grått 40 och 160), och `freeSkiingAt` i `js/course.js` ger brett spår där. Så när man genar (fri åkning, Xbox-kontroller) går det lika fort som på bredspåren; i Följ spåren och med SkiErg läses kartan som förut.
+
 ## Pokaler
 
 - 🏆 för varje Dagens bana man vann (snabbast när dagen var slut, `daily_wins()`).
@@ -184,7 +188,8 @@ Dagens bana har en topplista (`js/topplista.js`). Banan körs bara i Fri åkning
 (samma som Normal i flerspelarläget), med fast kraft och tempo, och vägen man åker spelas in var 0,5 s. Vid mål sparas tiden. Topplistan under
 kartan visar alla som kört banan, snabbast först. Ens vänner har ★ och ens egen rad är blå.
 *▶ Kolla om* (`js/replay.js`), under banans topplista och på startskärmens topplista, spelar upp allas
-snabbaste åkningar samtidigt på kartan. Kartan har hela skärmen: bara ett litet ✕ och en rad längst ner
+snabbaste åkningar samtidigt på kartan. På datorn står listan med åkarna bredvid kartan; på
+mobilen, där den skulle täcka spåren, har kartan hela skärmen med bara ett litet ✕ och en rad längst ner
 (spela/pausa, tid, hastighet ×5–×60 som man trycker sig igenom, och − + på datorn). Tryck på en åkare för att
 följa hen, bredvid för att sluta; dra för att flytta, scrolla eller nyp för att zooma.
 

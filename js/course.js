@@ -61,7 +61,10 @@ export function loadImage(url) {
   });
 }
 
-/** The kind of trail at each pixel, from the grey levels of trails.png: 0 none, 1 narrow, 2 wide. */
+/**
+ * The kind of trail at each pixel, from the grey levels of trails.png: 0 none, 1 narrow, 2 wide, and in an open ski
+ * area (the green grid, see SkiAreas.java) 3 none and 4 narrow – grey 40 and 160 in the file.
+ */
 function readTrails(image, width, height) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -72,7 +75,7 @@ function readTrails(image, width, height) {
   const types = new Uint8Array(width * height);
   for (let i = 0; i < types.length; i++) {
     const v = rgba[i * 4];
-    types[i] = v >= 192 ? 2 : v >= 64 ? 1 : 0;
+    types[i] = v >= 192 ? 2 : v >= 144 ? 4 : v >= 64 ? 1 : v >= 24 ? 3 : 0;
   }
   return types;
 }
@@ -108,7 +111,24 @@ export class Course {
     const iy = Math.round(y);
     if (ix < 0 || iy < 0 || ix >= this.width || iy >= this.height) return TrailType.NONE;
     const t = this.trailTypes[iy * this.width + ix];
-    return t === 2 ? TrailType.WIDE : t === 1 ? TrailType.NARROW : TrailType.NONE;
+    return t === 2 ? TrailType.WIDE : t === 1 || t === 4 ? TrailType.NARROW : TrailType.NONE;
+  }
+
+  /** True in an open ski area: the green grid, as at Lugnet in Falun. */
+  isOpenSkiArea(x, y) {
+    const ix = Math.round(x);
+    const iy = Math.round(y);
+    if (ix < 0 || iy < 0 || ix >= this.width || iy >= this.height) return false;
+    const t = this.trailTypes[iy * this.width + ix];
+    return t === 3 || t === 4;
+  }
+
+  /**
+   * The ground when skiing freely (cutting across): as trailAt, but an open ski area is as fast as a wide trail.
+   * Following the trails reads trailAt, so the grid is skied there as before.
+   */
+  freeSkiingAt(x, y) {
+    return this.isOpenSkiArea(x, y) ? TrailType.WIDE : this.trailAt(x, y);
   }
 
   /** The speed in km/h on a kind of trail and slope (percent, positive uphill). As SkiSpeedModel.java. */

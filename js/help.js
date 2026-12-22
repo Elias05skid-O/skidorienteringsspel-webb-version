@@ -25,6 +25,8 @@ const TOPICS = [
       </ul>
       <p><b>Spåren</b> är gröna. Heldragna breda spår går fortast, smala och streckade lite långsammare,
       och utanför spåren går det långsamt. Backar känns: uppför går segare och nedför fortare.</p>
+      <p><b>Grönt rutnät</b> är ett stort preparerat område, som ett jättebrett bredspår (till exempel vid stadion
+      och målet i Falun). När du genar åker du där lika fort som på bredspåren, åt vilket håll du vill.</p>
       <p>Lila punkter med en gaffel är reservutrustning, som finns i spellägen med prylar.</p>`,
   },
   {

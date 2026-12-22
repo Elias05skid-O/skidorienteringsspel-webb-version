@@ -1,6 +1,7 @@
 // Kolla om: everyone's best race on a course played again at the same time on the map, as a Livelox replay.
-// Each skier is a dot with a tail of the last half minute, at the place their recorded route had them. Nothing
-// covers the map but a small ✕ and the bar at the bottom: a tap on a skier follows them.
+// Each skier is a dot with a tail of the last half minute, at the place their recorded route had them. On a computer
+// the list of skiers is beside the map; on a phone, where it would cover the trails, it is left out, and a tap on a
+// skier on the map follows them.
 import { drawPreview } from './dailyCourse.js';
 import { ROUTE_STEP } from './race.js';
 import { TAIL_SECONDS } from './skier.js';
@@ -25,6 +26,14 @@ export function showReplay(course, runners) {
   overlay.className = 'replay';
   overlay.innerHTML = `
     <canvas class="replay-map"></canvas>
+    <aside class="replay-side card">
+      <header><b>Kolla om</b></header>
+      <ol class="replay-list">${shown.map((r, i) => `
+        <li data-i="${i}"><span class="dot" data-color="${i}"></span>
+          <span class="name">${r.place}. ${escapeHtml(r.username)}${r.friend ? ' ★' : ''}${r.mine && r.username !== 'Du' ? ' (du)' : ''}</span>
+          <span class="time">${formatTime(r.seconds)}</span></li>`).join('')}</ol>
+      <p class="muted replay-hint">Tryck på ett namn eller en åkare för att följa hen. Dra i kartan för att flytta, scrolla för att zooma.</p>
+    </aside>
     <button class="btn replay-close" data-close aria-label="Stäng" title="Stäng (Esc)">✕</button>
     <footer class="replay-bar card">
       <button class="btn primary" data-play aria-label="Spela och pausa">⏸</button>
@@ -35,6 +44,8 @@ export function showReplay(course, runners) {
       <button class="btn replay-zoom" data-zoom="in" aria-label="Zooma in">+</button>
     </footer>`;
   document.body.append(overlay);
+  // The colours of the dots, set from here: the page's rules allow no inline styles in its HTML.
+  overlay.querySelectorAll('.dot').forEach((dot) => { dot.style.background = cssColor(shown[Number(dot.dataset.color)].color); });
 
   const canvas = overlay.querySelector('canvas');
   const g = canvas.getContext('2d');
@@ -145,6 +156,7 @@ export function showReplay(course, runners) {
   const setFollow = (i) => {
     follow = follow === i ? null : i;
     if (follow !== null && zoom < 3) setZoom(3);
+    overlay.querySelectorAll('.replay-list li').forEach((li) => li.classList.toggle('chosen', Number(li.dataset.i) === follow));
   };
   /** The skier whose dot is nearest a point on the screen, within a finger's reach, or null. */
   const runnerAt = (clientX, clientY) => {
@@ -169,6 +181,7 @@ export function showReplay(course, runners) {
 
   playButton.addEventListener('click', () => setPlaying(!playing));
   slider.addEventListener('input', () => { time = Number(slider.value); });
+  overlay.querySelectorAll('.replay-list li').forEach((li) => li.addEventListener('click', () => setFollow(Number(li.dataset.i))));
   speedButton.addEventListener('click', () => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]));
   overlay.querySelector('[data-zoom=in]').addEventListener('click', () => setZoom(zoom * 1.5));
   overlay.querySelector('[data-zoom=out]').addEventListener('click', () => setZoom(zoom / 1.5));
