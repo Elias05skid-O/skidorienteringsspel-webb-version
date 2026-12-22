@@ -770,3 +770,7 @@ h1, h2, h3 { margin: 0; }
 
 /* Helskärm i SkiErg-läget på en dator (utan ☰-menyn i hörnet): knappen längst upp till höger på kartan. */
 .race:not(.with-corner-menu) .fullscreen-button { right: max(10px, env(safe-area-inset-right)); }
+@media (max-width: 520px) {
+  .start-topplista .topplista li { grid-template-columns: 2em 1fr auto; }
+  .start-topplista .behind { display: none; }
+}
