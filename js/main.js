@@ -3,10 +3,10 @@ import { DEFAULT_SETTINGS } from './online/protocol.js';
 import { GAME_SPEEDS } from './gameSpeed.js';
 import { MAX_PADS, readPads } from './gamepads.js';
 import { loadCatalog, loadCourse } from './course.js';
-import { dailyId, randomId, generatedTitle, baseCourseOf, drawPreview, KINDS, mapName } from './dailyCourse.js';
+import { dailyId, randomId, generatedTitle, drawPreview, KINDS } from './dailyCourse.js';
 import { showHelp, isNewPlayer } from './help.js';
 import { isTopplistaCourse, topplista, saveRun, routeOf, currentPlayer, friendAsks, invites, answerInvite,
-  onAccountChange, fairSettings } from './topplista.js';
+  onAccountChange, fairSettings, dailyWins } from './topplista.js';
 import { startRace, SkiingMode, isTouchDevice, canFullscreen, toggleFullscreen, openedAsApp } from './race.js';
 import { mirrorCourse } from './mirror.js';
 import { bluetooth, ErgState, BOOST_STEPS, describeBoost, isDemo } from './erg.js';
@@ -373,10 +373,10 @@ async function showCourses(kind) {
     lockSettings(daily);
     topplistaBox.hidden = !daily;
     if (daily) showTopplista(id);
-    Promise.all([baseCourseOf(id), loadCourse(id)]).then(([base, course]) => {
+    loadCourse(id).then((course) => {
       if (chosen.made !== id) return;
       const maps = course.layout.mapExchanges.length + 1;
-      subtitle.textContent = `Ny bana på kartan från ${mapName(base)} · ${course.layout.controls.length} kontroller${
+      subtitle.textContent = `Ny bana på kartan från ${course.mapName} · ${course.layout.controls.length} kontroller${
         maps > 1 ? ` · ${maps} kartor, en i taget` : ''}`;
       drawPreview(course, canvas);
       canvas.hidden = false;
@@ -390,25 +390,36 @@ async function showCourses(kind) {
   async function showTopplista(id) {
     topplistaBox.innerHTML = `<h3>🏆 Topplista</h3><p class="muted">Hämtar tiderna …</p>`;
     let rows;
+    let wins;
     try {
-      rows = await topplista(id);
+      [rows, wins] = await Promise.all([topplista(id), dailyWins().catch(() => new Map())]);
     } catch (e) {
       if (chosen.made === id) topplistaBox.innerHTML = `<h3>🏆 Topplista</h3><p class="muted">${escapeHtml(e.message)}</p>`;
       return;
     }
     if (chosen.made !== id) return;
     const me = currentPlayer();
+    // 🏆 One for each Dagens bana won: the fastest time when the day was over.
+    const trophies = (userId) => (wins.has(userId) ? ` <span class="trophies" title="Vunna dagens banor">🏆${
+      wins.get(userId).wins}</span>` : '');
+    const champions = [...wins.entries()];
     topplistaBox.innerHTML = `
       <div class="topplista-head"><h3>🏆 Topplista</h3>
         <button class="btn small-button" data-account>${me ? `👤 ${escapeHtml(me.username)}` : '👤 Logga in'}</button></div>
-      <p class="muted">Fri åkning, samma fart för alla. ${me ? '' : 'Logga in för att synas för andra.'}</p>
+      <p class="muted">Fri åkning, samma bana och samma fart för alla. Den snabbaste när dagen är slut vinner en 🏆.
+        ${me ? '' : 'Logga in för att synas för andra.'}</p>
       ${rows.length ? `<ol class="topplista">${rows.map((r, i) => `
         <li class="${r.mine ? 'mine' : ''} ${r.friend ? 'friend' : ''}"><span class="place">${i + 1}.</span>
-          <span class="who">${escapeHtml(r.username)}${r.friend ? ' <span title="Vän">★</span>' : ''}${r.mine && r.username !== 'Du' ? ' (du)' : ''}</span>
+          <span class="who">${escapeHtml(r.username)}${r.friend ? ' <span title="Vän">★</span>' : ''}${r.mine && r.username !== 'Du' ? ' (du)' : ''}${trophies(r.userId)}</span>
           <span class="time">${formatTime(r.seconds)}</span>
           <span class="behind">${i ? '+' + formatTime(r.seconds - rows[0].seconds) : ''}</span></li>`).join('')}</ol>
         <button class="btn primary" data-replay>▶ Kolla om – allas snabbaste</button>`
-        : '<p>Ingen har kört dagens bana än. Bli först!</p>'}`;
+        : '<p>Ingen har kört dagens bana än. Bli först!</p>'}
+      ${champions.length ? `<h3 class="champions-head">Flest vunna dagens banor</h3><ol class="topplista champions">${
+        champions.slice(0, 10).map(([userId, w], i) => `
+        <li class="${userId === me?.id ? 'mine' : ''}"><span class="place">${i + 1}.</span>
+          <span class="who">${escapeHtml(w.username)}${userId === me?.id ? ' (du)' : ''}</span>
+          <span class="time">🏆 ${w.wins}</span></li>`).join('')}</ol>` : ''}`;
     topplistaBox.querySelector('[data-account]').addEventListener('click', () => openAccount(() => showTopplista(id)));
     topplistaBox.querySelector('[data-replay]')?.addEventListener('click', () => watchAgain(id, rows));
   }
@@ -627,7 +638,9 @@ async function play(courseId, mode, ergBoost, back) {
     competition: true,
     // The standard speed of the races against others (DEFAULT_SETTINGS).
     speedFactor: GAME_SPEEDS[DEFAULT_SETTINGS.speed].factor,
-    onFinish: (run) => saveRun(courseId, run),
+    // Only a time on the course everyone skis (kept on the server, see loadGenerated) goes on the topplista.
+    onFinish: (run) => (course.shared ? saveRun(courseId, run, course.layout.controls)
+      : Promise.resolve('Dagens bana kunde inte hämtas från servern, så tiden kom inte med på topplistan.')),
     resultLink: { label: '🏆 Se topplistan', action: back },
   } : {};
   stopCurrent = startRace(app, course, mode, ergBoost, back, options);

@@ -102,28 +102,7 @@ language sql stable security definer set search_path = public as $$
   order by p.username;
 $$;
 
--- A finished race on a topplista course: kept if it is the player's best there. Returns the place.
-create or replace function public.submit_run(p_course text, p_seconds real, p_splits real[], p_route integer[])
-returns integer
-language plpgsql security definer set search_path = public as $$
-declare
-  me uuid := auth.uid();
-begin
-  if me is null then raise exception 'not logged in'; end if;
-  if p_course !~ '^dagens-(sprint|medel|lang)-\d{4}-\d{2}-\d{2}$' then raise exception 'not a topplista course'; end if;
-  if p_seconds < 60 or p_seconds > 6 * 3600 then raise exception 'odd time'; end if;
-  if coalesce(array_length(p_route, 1), 0) > 100000 or coalesce(array_length(p_splits, 1), 0) > 60 then
-    raise exception 'too long';
-  end if;
-  insert into public.best_runs (user_id, course_id, seconds, splits, route)
-  values (me, p_course, p_seconds, p_splits, p_route)
-  on conflict (user_id, course_id) do update
-    set seconds = excluded.seconds, splits = excluded.splits, route = excluded.route, created_at = now()
-    where excluded.seconds < best_runs.seconds;
-  return (select count(*) + 1 from public.best_runs b, public.best_runs mine
-          where mine.user_id = me and mine.course_id = p_course
-            and b.course_id = p_course and b.seconds < mine.seconds);
-end $$;
+-- submit_run (times on Dagens bana) is further down, with the courses kept on the server.
 
 -- Reading the tables through the server (the rules above still decide which rows).
 grant select on public.profiles, public.friendships, public.best_runs to anon, authenticated;
@@ -132,9 +111,9 @@ grant select on public.profiles, public.friendships, public.best_runs to anon, a
 revoke all on function public.make_profile() from public, anon, authenticated;
 grant execute on function public.username_free(text) to anon, authenticated;
 revoke all on function public.request_friend(text), public.accept_friend(uuid), public.remove_friend(uuid),
-  public.my_friends(), public.submit_run(text, real, real[], integer[]) from public, anon;
+  public.my_friends() from public, anon;
 grant execute on function public.request_friend(text), public.accept_friend(uuid), public.remove_friend(uuid),
-  public.my_friends(), public.submit_run(text, real, real[], integer[]) to authenticated;
+  public.my_friends() to authenticated;
 
 -- ---------------------------------------------------------------- inbjudningar till rum (samma som inbjudningar.sql)
 create table if not exists public.room_invites (
@@ -211,3 +190,94 @@ revoke all on function public.send_invite(uuid, text), public.my_invites(), publ
   public.invite_answers(text) from public, anon;
 grant execute on function public.send_invite(uuid, text), public.my_invites(), public.answer_invite(bigint, boolean),
   public.invite_answers(text) to authenticated;
+
+-- ---------------------------------------------------------------- Dagens bana, sparad på servern (samma som dagens.sql)
+-- The first to open a Dagens bana lays it in the game and keeps it here; everyone after skis exactly that
+-- course, whatever version of the game they have (a new version may lay courses differently).
+create table if not exists public.daily_courses (
+  course_id text primary key,
+  map_id text not null,
+  controls jsonb not null,
+  exchanges integer[] not null default '{}',
+  created_at timestamptz not null default now(),
+  constraint daily_id_shape check (course_id ~ '^dagens-(sprint|medel|lang)-\d{4}-\d{2}-\d{2}$')
+);
+alter table public.daily_courses enable row level security;
+drop policy if exists "alla ser dagens banor" on public.daily_courses;
+create policy "alla ser dagens banor" on public.daily_courses for select using (true);
+grant select on public.daily_courses to anon, authenticated;
+
+-- Keeps a newly laid Dagens bana unless one is kept already; returns the one kept.
+create or replace function public.pin_daily(p_course text, p_map text, p_controls jsonb, p_exchanges integer[])
+returns setof public.daily_courses
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_course !~ '^dagens-(sprint|medel|lang)-\d{4}-\d{2}-\d{2}$' then raise exception 'not a daily course'; end if;
+  if substring(p_course from '\d{4}-\d{2}-\d{2}$')::date not between current_date - 1 and current_date + 1 then
+    raise exception 'not today';
+  end if;
+  if p_map !~ '^[a-z0-9-]{3,100}$' then raise exception 'odd map'; end if;
+  if jsonb_typeof(p_controls) <> 'array' or jsonb_array_length(p_controls) not between 3 and 60 then
+    raise exception 'odd controls';
+  end if;
+  if coalesce(array_length(p_exchanges, 1), 0) > 5 then raise exception 'odd exchanges'; end if;
+  insert into public.daily_courses (course_id, map_id, controls, exchanges)
+  values (p_course, p_map, p_controls, coalesce(p_exchanges, '{}'))
+  on conflict (course_id) do nothing;
+  return query select * from public.daily_courses where course_id = p_course;
+end $$;
+revoke all on function public.pin_daily(text, text, jsonb, integer[]) from public;
+grant execute on function public.pin_daily(text, text, jsonb, integer[]) to anon, authenticated;
+
+-- ---------------------------------------------------------------- times only on the kept course
+-- A finished race on Dagens bana: kept if it is the player's best there, and only if it was skied on the course
+-- kept above (p_controls the same). Returns the place. The older submit_run without the controls is removed,
+-- so an old version of the game, which may have laid another course, cannot send times.
+drop function if exists public.submit_run(text, real, real[], integer[]);
+create or replace function public.submit_run(p_course text, p_seconds real, p_splits real[], p_route integer[],
+  p_controls jsonb)
+returns integer
+language plpgsql security definer set search_path = public as $$
+declare
+  me uuid := auth.uid();
+begin
+  if me is null then raise exception 'not logged in'; end if;
+  if p_course !~ '^dagens-(sprint|medel|lang)-\d{4}-\d{2}-\d{2}$' then raise exception 'not a topplista course'; end if;
+  if not exists (select 1 from public.daily_courses where course_id = p_course and controls = p_controls) then
+    raise exception 'other course';
+  end if;
+  if p_seconds < 60 or p_seconds > 6 * 3600 then raise exception 'odd time'; end if;
+  if coalesce(array_length(p_route, 1), 0) > 100000 or coalesce(array_length(p_splits, 1), 0) > 60 then
+    raise exception 'too long';
+  end if;
+  insert into public.best_runs (user_id, course_id, seconds, splits, route)
+  values (me, p_course, p_seconds, p_splits, p_route)
+  on conflict (user_id, course_id) do update
+    set seconds = excluded.seconds, splits = excluded.splits, route = excluded.route, created_at = now()
+    where excluded.seconds < best_runs.seconds;
+  return (select count(*) + 1 from public.best_runs b, public.best_runs mine
+          where mine.user_id = me and mine.course_id = p_course
+            and b.course_id = p_course and b.seconds < mine.seconds);
+end $$;
+revoke all on function public.submit_run(text, real, real[], integer[], jsonb) from public, anon;
+grant execute on function public.submit_run(text, real, real[], integer[], jsonb) to authenticated;
+
+-- ---------------------------------------------------------------- 🏆 vunna dagens banor
+-- Each finished day (Swedish time) gives one 🏆 to the fastest on that day's course (if two have the same
+-- time, the one who skied it first). Most wins first.
+create or replace function public.daily_wins() returns table (user_id uuid, username text, wins integer)
+language sql stable security definer set search_path = public as $$
+  with winners as (
+    select distinct on (b.course_id) b.course_id, b.user_id
+    from public.best_runs b
+    where b.course_id ~ '^dagens-(sprint|medel|lang)-\d{4}-\d{2}-\d{2}$'
+      and substring(b.course_id from '\d{4}-\d{2}-\d{2}$')::date < (now() at time zone 'Europe/Stockholm')::date
+    order by b.course_id, b.seconds, b.created_at
+  )
+  select w.user_id, p.username, count(*)::integer
+  from winners w join public.profiles p on p.id = w.user_id
+  group by w.user_id, p.username
+  order by 3 desc, 2;
+$$;
+revoke all on function public.daily_wins() from public;
+grant execute on function public.daily_wins() to anon, authenticated;

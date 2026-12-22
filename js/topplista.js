@@ -264,16 +264,24 @@ export async function inviteAnswers(roomCode) {
 /**
  * Saves a finished race: on the server when signed in, and the best on this device always.
  * @param run { seconds, splits, route } (route: see Race.recordRoute)
+ * @param controls the controls of the course skied, which must be those of the course kept on the server
  * @returns a sentence for the result box
  */
-export async function saveRun(courseId, run) {
+export async function saveRun(courseId, run, controls) {
   const local = localBest(courseId);
   const better = !local || run.seconds < local.seconds;
   if (better) keepLocal(courseId, run);
   if (!isOnline()) return better ? 'Ditt bästa på den här banan!' : `Ditt bästa är ${clock(local.seconds)}.`;
   if (!session) return 'Logga in för att komma med på topplistan.';
-  const place = await rpc('submit_run', { p_course: courseId, p_seconds: run.seconds,
-    p_splits: run.splits, p_route: run.route });
+  let place;
+  try {
+    place = await rpc('submit_run', { p_course: courseId, p_seconds: run.seconds, p_splits: run.splits,
+      p_route: run.route, p_controls: controls.map((c) => [c.x, c.y]) });
+  } catch (e) {
+    // The server takes only times on the course kept there (the one everyone skis).
+    if (/other course/.test(e.message)) return 'Du åkte en annan version av dagens bana. Ladda om sidan och åk igen – den här tiden räknas inte.';
+    throw e;
+  }
   return better ? `Ditt bästa! Plats ${place} på topplistan.` : `Ditt bästa är kvar: plats ${place} på topplistan.`;
 }
 
@@ -295,6 +303,33 @@ export async function topplista(courseId) {
   const friendIds = new Set(mates.filter((m) => m.state === 'friend').map((m) => m.id));
   return rows.map((r) => ({ userId: r.user_id, username: r.profiles?.username ?? '?', seconds: r.seconds,
     splits: r.splits, mine: r.user_id === session?.userId, friend: friendIds.has(r.user_id) }));
+}
+
+/**
+ * Dagens bana as kept on the server: { map_id, controls: [[x, y], …], exchanges }, or null if no one has
+ * opened it yet. The first to open it lays it and keeps it there (pinDaily), and everyone else skis exactly that
+ * course, whatever version of the game they have.
+ */
+export async function dailyPin(courseId) {
+  const rows = await rest(`daily_courses?course_id=eq.${encodeURIComponent(courseId)}&select=map_id,controls,exchanges`);
+  return rows[0] ?? null;
+}
+
+/** Keeps a newly laid Dagens bana on the server, unless someone was first: returns the one kept (see dailyPin). */
+export async function pinDaily(courseId, mapId, controls, exchanges) {
+  const rows = await rpc('pin_daily', { p_course: courseId, p_map: mapId, p_controls: controls,
+    p_exchanges: exchanges }, Boolean(session));
+  return rows[0] ?? null;
+}
+
+/**
+ * How many Dagens banor each player has won (the fastest time when the day was over): Map of user id →
+ * { username, wins }, most wins first. Empty without a server.
+ */
+export async function dailyWins() {
+  if (!isOnline()) return new Map();
+  const rows = await rpc('daily_wins', {}, false);
+  return new Map(rows.map((r) => [r.user_id, { username: r.username, wins: r.wins }]));
 }
 
 /** The way someone skied their best on a course (see Race.recordRoute), as [{ x, y }], or null. */

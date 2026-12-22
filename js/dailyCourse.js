@@ -5,10 +5,12 @@
 // going back the way you came, no legs crossing on one map, a short run-in to the finish, and the start and finish where the
 // race on that map had them.
 //
-// The id says it all, so that everyone in a room gets the same course: "dagens-sprint-2026-12-21" (that day's
+// Dagens bana is laid by the first to open it and kept on the server (loadGenerated), so that everyone skis
+// exactly the same course. Otherwise the id says it all, so that everyone in a room gets the same course: "dagens-sprint-2026-12-21" (that day's
 // one Dagens bana, which is a sprint, a medeldistans or a långdistans by chance), "slump-medel-1a2b3c4d" (a course made from that number) or "slump-lang-1a2b3c4d@<course id>" (made
 // on that course's map, such as a map with no course of its own: mapOnly in the catalog).
 import { loadCatalog, loadCourse, TrailType } from './course.js';
+import { isOnline, dailyPin, pinDaily } from './topplista.js';
 
 /**
  * The kinds of course, measured on the real races in the game (2025–2026, 28 courses):
@@ -114,9 +116,7 @@ export function generatedTitle(id) {
  */
 export async function baseCourseOf(id) {
   const p = parseId(id);
-  const catalog = await loadCatalog();
-  const all = catalog.categories.flatMap((category) => category.years.flatMap((year) => year.events.flatMap(
-    (event) => event.classes.flatMap((cls) => cls.courses))));
+  const all = await allCourses();
   if (p.base) {
     const chosen = all.find((c) => c.id === p.base);
     if (!chosen) throw new Error(`Hittar inte kartan ${p.base}`);
@@ -143,12 +143,19 @@ export async function baseCourseOf(id) {
   return tries[0];
 }
 
-/** How large the trail network is, corner to corner, in km. */
+/** Every race in the catalog. */
+async function allCourses() {
+  const catalog = await loadCatalog();
+  return catalog.categories.flatMap((category) => category.years.flatMap((year) => year.events.flatMap(
+    (event) => event.classes.flatMap((cls) => cls.courses))));
+}
+
 /** What to call the map a course is laid on: the race it is from, or for a map with no course its event. */
 export function mapName(info) {
   return info.mapOnly ? info.name.replace(/^.*? – /, '').replace(/ #\d+.*$/, '') : info.name;
 }
 
+/** How large the trail network is, corner to corner, in km. */
 function mapKm(course) {
   const xs = course.graph.nodes.map((n) => n.x);
   const ys = course.graph.nodes.map((n) => n.y);
@@ -159,13 +166,46 @@ function mapKm(course) {
 /** Loads a generated course: the map without its printed course, and the new course on it. */
 export async function loadGenerated(id) {
   const p = parseId(id);
-  const baseInfo = await baseCourseOf(id);
-  const base = await loadCourse(baseInfo.id);
-  const layout = makeLayout(base, p.kind, random(hash(id)));
+  let baseInfo;
+  let base;
+  let layout;
+  // Dagens bana is laid once, by the first to open it, and kept on the server: everyone skis exactly that one,
+  // even with another version of the game (a new version lays courses differently). Without internet it is laid
+  // here, and the time does not go on the topplista (shared false).
+  let shared = true;
+  if (p.daily && isOnline()) {
+    try {
+      let pin = await dailyPin(id);
+      if (!pin) {
+        baseInfo = await baseCourseOf(id);
+        base = await loadCourse(baseInfo.id);
+        layout = makeLayout(base, p.kind, random(hash(id)));
+        pin = await pinDaily(id, baseInfo.id, layout.controls.map((c) => [round1(c.x), round1(c.y)]),
+          layout.mapExchanges);
+      }
+      if (pin && pin.map_id !== baseInfo?.id) {
+        baseInfo = (await allCourses()).find((c) => c.id === pin.map_id);
+        if (!baseInfo) throw new Error(`Hittar inte kartan ${pin.map_id}`);
+        base = await loadCourse(baseInfo.id);
+      }
+      if (pin) layout = layoutFrom(base, pin.controls.map(([x, y]) => ({ x, y })), pin.exchanges ?? []);
+    } catch (e) {
+      // No answer at all: laid here. An answer with an error (the server not set up for it yet): laid here too.
+      if (!e.status) shared = false;
+      layout = null;
+    }
+  }
+  if (!layout) {
+    baseInfo = await baseCourseOf(id);
+    base = await loadCourse(baseInfo.id);
+    layout = makeLayout(base, p.kind, random(hash(id)));
+  }
   const course = Object.create(base);
   course.id = id;
   course.name = generatedTitle(id);
   course.subtitle = `Ny bana på kartan från ${mapName(baseInfo)}`;
+  course.mapName = mapName(baseInfo);
+  course.shared = shared;
   course.layout = layout;
   course.map = await erasedCopy(base.map);
   let detail = null;
@@ -231,18 +271,29 @@ export function makeLayout(base, kind, rng) {
     found.value = found.score - (parts - 1) * EXTRA_MAP_COST - (asked - found.count) * MISSING_CONTROL_COST;
     if (!chosen || found.value > chosen.value) chosen = found;
   }
-  const controls = chosen ? chosen.controls.map((n) => ({ ...planner.nodes[n] })) : old.controls;
+  const controls = chosen ? chosen.controls.map((n) => ({ x: planner.nodes[n].x, y: planner.nodes[n].y }))
+    : old.controls;
+  return { ...layoutFrom(base, controls, chosen ? chosen.exchanges : []),
+    planned: { asked, got: chosen ? chosen.count : 0, parts: chosen ? chosen.parts : 1 } };
+}
+
+/** The layout of a new course on the map of a race: its start and finish, these controls and map exchanges. */
+function layoutFrom(base, controls, exchanges) {
+  const old = base.layout;
   const first = controls[0] ?? old.finish;
   return {
     ...old,
     controls,
     startHeading: Math.atan2(first.x - old.start.x, old.start.y - first.y),
     joinedLegs: new Set(),
-    mapExchanges: chosen ? chosen.exchanges : [],
+    mapExchanges: exchanges,
     // The game draws the whole course itself (race.js mapPart), as the map has no course printed on it.
     drawn: true,
-    planned: { asked, got: chosen ? chosen.count : 0, parts: chosen ? chosen.parts : 1 },
   };
+}
+
+function round1(v) {
+  return Math.round(v * 10) / 10;
 }
 
 /**

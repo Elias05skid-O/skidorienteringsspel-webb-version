@@ -705,6 +705,9 @@ h1, h2, h3 { margin: 0; }
 .topplista .place { color: var(--muted); text-align: right; }
 .topplista .time { font-variant-numeric: tabular-nums; font-weight: 700; }
 .topplista .behind { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+.topplista .trophies { font-weight: 700; color: rgb(176, 120, 0); white-space: nowrap; }
+.champions-head { margin-top: 6px; }
+.topplista.champions li { grid-template-columns: 2.6em 1fr auto; }
 .result-note { font-weight: 700; color: var(--title); min-height: 1.3em; }
 
 .replay { position: fixed; inset: 0; z-index: 90; background: var(--background); }

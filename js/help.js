@@ -53,7 +53,8 @@ const TOPICS = [
       själv, med Xbox-kontroller och i rum: normal fart, inga prylar, ingen boost, ingen spegelvänd karta,
       standardåkaren och inga motionärer. Den körs i Fri åkning med samma fart för alla (som i flerspelarläget), och
       tiden hamnar på <b>🏆 topplistan</b>. Där syns alla som kört banan, snabbast först, och dina vänner
-      märks med ★. Med <b>▶ Kolla om</b> ser du allas snabbaste åkningar samtidigt på kartan.</p>
+      märks med ★. Med <b>▶ Kolla om</b> ser du allas snabbaste åkningar samtidigt på kartan. Den som är
+      snabbast när dagen är slut vinner en 🏆, och topplistan visar hur många dagens banor var och en har vunnit.</p>
       <p><b>👤 Konto</b> – uppe till höger på startskärmen. Välj ett namn och ett lösenord (ingen e-post).
       Lägg till vänner med deras namn; ni blir vänner när de säger ja.</p>
       <p><b>🎲 Slumpa bana</b> – en riktig tävlingsbana på måfå, eller en helt ny bana.</p>

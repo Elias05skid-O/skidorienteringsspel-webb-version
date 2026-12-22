@@ -33,6 +33,10 @@ I banvalet öppnar *🎲 Slumpa bana* ett val. *En av banorna* är en riktig tä
 
 *📅 Dagens bana* är en bana om dagen, samma för alla. Den är en sprint, en medeldistans eller en långdistans, med 33 % chans för varje, vald från datumet (`dailyKind` i `js/dailyCourse.js`). Startskärmen visar vilken det är i dag. Den körs på exakt samma villkor överallt där den går att spela – själv, med Xbox-kontroller och i rum (`DAILY_SETTINGS` och `fairSettings` i `js/topplista.js`, `fair` i `js/race.js`): fri åkning, normal fart, tempo 4× och kraft som inte går att ändra, inga prylar, ingen boost och ingen knuff, vanlig karta (inte spegelvänd), standardåkaren (de valda åkarnas egna farter räknas inte) och inga motionärer. I banvalet låses valen av prylar, fart och karta när Dagens bana är vald. Med SkiErg går den inte, eftersom farten där kommer från ens egna drag.
 
+Dagens bana är exakt samma bana för alla. Den som öppnar den först lägger den i spelet och sparar den på servern (`daily_courses`, `loadGenerated` i `js/dailyCourse.js`), och alla andra hämtar den därifrån. Annars kunde två spelare med olika versioner av spelet få olika banor, eftersom en ny version lägger banor på ett annat sätt (det hände 2026-12-22). Servern tar bara emot tider på den sparade banan. Utan internet läggs banan i webbläsaren, men då kommer tiden inte med på topplistan.
+
+🏆 Den som har snabbaste tiden på Dagens bana när dagen är slut (svensk tid) vinner en pokal. Topplistan visar hur många pokaler var och en har, och under den finns *Flest vunna dagens banor* (`daily_wins` i `supabase/dagens.sql`).
+
 Under Internationella 2027 finns *Förberedelser Lillehammer VM*. Den har ingen egen bana: banvalet visar Sprint, Medeldistans och Långdistans, och varje klick lägger en ny bana på Lillehammers spårsystem runt Birkebeineren skistadion. Kartan och spåren kommer från arrangörens OCAD-fil (`mapOnly` i katalogen, se Mac-projektets `tools/ocad/README.md`).
 
 Banorna som spelet lägger efterliknar de riktiga banorna i spelet (`KINDS`):

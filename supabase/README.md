@@ -21,11 +21,21 @@ bara ens eget bästa på den egna enheten.
 - `profiles`: namnen. Ett konto får sitt namn när det skapas (triggern `make_profile`).
 - `friendships`: vänförfrågningar. Man blir vänner när den andra säger ja, eller direkt om båda har frågat.
 - `best_runs`: varje spelares bästa tid på varje Dagens bana, med mellantider och vägen man åkte (för
-  *Kolla om*). Bara `submit_run` skriver här, och den sparar bara en bättre tid.
+  *Kolla om*). Bara `submit_run` skriver här, och den sparar bara en bättre tid, och bara på banan som är
+  sparad i `daily_courses`.
+- `daily_courses`: Dagens bana som den lades. Den som öppnar dagens bana först lägger den i spelet och
+  sparar den här (`pin_daily`), och alla andra åker exakt den, vilken version av spelet de än har. En tid
+  från en annan bana (en gammal version av spelet) tas inte emot.
+- `daily_wins`: antalet 🏆 per spelare: den snabbaste på varje Dagens bana får en när dagen är slut (svensk tid).
 - `room_invites`: inbjudningar till rum (*Bjud in vänner*). Bara vänner kan bjuda in varandra, och bara
   genom funktionerna `send_invite`, `my_invites`, `answer_invite` och `invite_answers`. En inbjudan gäller i
   30 minuter.
 - Alla får läsa topplistan och namnen. Ens vänskaper och inbjudningar syns bara för de två det gäller.
+
+## Lägga till dagens bana på servern och 🏆 i ett projekt som redan finns
+
+Kör `dagens.sql` en gång på samma sätt. Den rättar också Dagens bana 2026-12-22, som spelarna fick i olika
+versioner.
 
 ## Lägga till inbjudningarna i ett projekt som redan finns
 
