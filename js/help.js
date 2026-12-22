@@ -48,6 +48,7 @@ const TOPICS = [
     html: `
       <p><b>🎿 Spela själv</b> – välj en tävling, klass och bana. <i>Fri åkning</i>: du genar där du vill.
       <i>Följ spåren</i>: du väljer bara väg i korsningarna (← →, ↑ rakt fram, ↓ vänd) och spelet åker åt dig.
+      Det läget är i <b>beta</b>: spåren läses in från kartan, så i vissa korsningar går det inte att svänga än.
       Välj <b>🏋️ Träna</b> för att ställa in fart och tempo själv, eller <b>🏆 Tävla</b> för att tävla om den
       snabbaste tiden på banan: fri åkning med samma fart för alla, som Dagens bana, och ditt bästa kommer med på
       banans topplista (logga in först).</p>

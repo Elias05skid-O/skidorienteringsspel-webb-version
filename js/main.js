@@ -535,8 +535,8 @@ async function showCourses(kind) {
 
   function buildModeButtons(area) {
     area.innerHTML = Object.values(SkiingMode).map((m, i) => `
-      <button class="btn ${i === 0 ? 'primary' : ''} mode" data-start="${m.key}">
-        <b>${m.short}</b><small>${m.description}</small>
+      <button class="btn ${i === 0 ? 'primary' : ''} mode" data-start="${m.key}"${m.beta ? ` title="${m.beta}"` : ''}>
+        <b>${m.short}${m.beta ? ' <span class="beta-tag">BETA</span>' : ''}</b><small>${m.description}</small>
       </button>`).join('');
     area.classList.add('modes');
     area.querySelectorAll('[data-start]').forEach((button) => button.addEventListener('click', () => {

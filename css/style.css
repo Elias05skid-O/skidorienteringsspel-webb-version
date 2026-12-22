@@ -790,3 +790,7 @@ h1, h2, h3 { margin: 0; }
 .trophy-row div { display: flex; flex-direction: column; }
 .trophy-big { font-size: 30px; line-height: 1; }
 .lead-list { list-style: none; padding: 0 0 0 4px; margin: 0; display: grid; gap: 3px; font-size: 14px; }
+/* A mode still being worked on (Följ spåren): a small tag after the name, the reason as the button's title */
+.beta-tag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; vertical-align: 2px;
+  font-size: 10px; font-weight: 800; letter-spacing: .06em; line-height: 1.5; background: #f4b740; color: #3b2a00; }
+.btn:disabled .beta-tag { opacity: .6; }
