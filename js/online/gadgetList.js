@@ -20,9 +20,11 @@ export function gadgetListHtml() {
           ${PUSH_RULES.fallSeconds[0]}–${PUSH_RULES.fallSeconds[1]} sekunder och kan bryta staven (1 på 4, 7 % långsammare)
           eller skidan (1 på 10, 20 % långsammare); med båda av går det hälften så fort.</div></div></li>
       <li><span class="gadget-symbol">✋</span>
-        <div><b>Sno</b><div>Har du en trasig stav eller skida blir KNUFFA till SNO. Tryck när någon åker nära: varje
-          tryck har en liten chans att sno den andras stav eller skida, så att du får tillbaka farten och den andra
-          blir långsam i stället.</div></div></li>
+        <div><b>Sno</b><div>Har du en trasig stav eller skida blir KNUFFA till SNO. Tryck många gånger när någon åker
+          nära dig (inom ${PUSH_RULES.meters} m): varje tryck har ${Math.round(PUSH_RULES.stealChance * 100)} % chans att sno
+          en hel stav eller skida från en annan spelare och ${Math.round(PUSH_RULES.botStealChance * 100)} % från en
+          motionär. Du får tillbaka farten, och den du snodde från får din trasiga och blir långsam i stället
+          (en motionär märker inget). Man kan bara sno det som den andra har helt.</div></div></li>
       <li><span class="gadget-symbol">${spareSymbolSvg()}</span>
         <div><b>Reservutrustning</b><div>Tre lila prickar med en gaffel bredvid på kartan (IOF:s symbol). Pricken
           visar var på spåret den finns. Åker du förbi med trasig stav eller skida får du nya, och farten blir som

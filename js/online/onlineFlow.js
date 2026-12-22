@@ -12,6 +12,10 @@ import { escapeHtml } from '../format.js';
 import { cssColor } from '../playerColors.js';
 import { gameSpeed } from '../gameSpeed.js';
 import { mirrorCourse } from '../mirror.js';
+import { currentPlayer, friends, sendInvite, inviteAnswers, isOnline } from '../topplista.js';
+
+/** How often the answers to the invites sent are looked at while the list is open, in milliseconds. */
+const INVITE_LOOK_MS = 4000;
 
 /** How long after the last key the name typed in Välj spelare is sent, in milliseconds. */
 const NAME_SEND_MS = 400;
@@ -19,6 +23,11 @@ const NAME_SEND_MS = 400;
 /** The name a player has until they write their own: a number with three digits, such as 472. */
 function numberName() {
   return String(100 + Math.floor(Math.random() * 900));
+}
+
+/** The name a player comes into a room with: their account name when signed in (so friends know them). */
+function startName() {
+  return currentPlayer()?.username ?? numberName();
 }
 
 /** What the leader chose, in a few words, such as "Med prylar · Snabb fart · Spegelvänd karta". */
@@ -40,7 +49,8 @@ function settingsText(settings) {
  * The first screen: create a room or join one with a code. The name is chosen in the waiting room.
  * @param app the element to fill
  * @param nav see Nav
- * @param options { code: prefilled code, message: shown at the top, such as why the last room ended }
+ * @param options { code: prefilled code, message: shown at the top, such as why the last room ended,
+ *   join: go straight into the room with the code, as when an invite was accepted }
  */
 export function showRemoteStart(app, nav, options = {}) {
   nav.setStop(() => {});
@@ -71,7 +81,7 @@ export function showRemoteStart(app, nav, options = {}) {
   });
   app.querySelector('[data-action=back]').addEventListener('click', nav.back);
   app.querySelector('[data-action=create]').addEventListener('click', () => {
-    nav.chooseCourse((courseId, settings) => createRoom(app, nav, numberName(), courseId, settings),
+    nav.chooseCourse((courseId, settings) => createRoom(app, nav, startName(), courseId, settings),
       { onBack: () => showRemoteStart(app, nav), buttonText: 'Skapa rum →' });
   });
   const join = () => {
@@ -81,12 +91,13 @@ export function showRemoteStart(app, nav, options = {}) {
       codeInput.focus();
       return;
     }
-    joinRoom(app, nav, numberName(), code);
+    joinRoom(app, nav, startName(), code);
   };
   app.querySelector('[data-action=join]').addEventListener('click', join);
   codeInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') join();
   });
+  if (options.join && isRoomCode(codeInput.value)) join();
 }
 
 function showWaiting(app, text) {
@@ -236,7 +247,10 @@ function showRoom(app, nav, room, firstCourse) {
         <div class="start-inner remote">
           <div class="muted">Rumskod</div>
           <div class="room-code">${escapeHtml(room.code)}</div>
-          <button class="btn share" data-action="share">Dela länk till rummet</button>
+          <div class="room-share">
+            <button class="btn primary" data-action="invite">👥 Bjud in vänner</button>
+            <button class="btn share" data-action="share">Dela länk till rummet</button>
+          </div>
           <div class="room-course">${choosingCourse ? '<span class="muted">Ledaren väljer en ny bana …</span>'
     : `<span class="muted">Bana:</span> ${escapeHtml(room.courseName)}`}</div>
           <div class="muted room-settings">${escapeHtml(settingsText(room.settings))}</div>
@@ -254,6 +268,83 @@ function showRoom(app, nav, room, firstCourse) {
     app.querySelector('[data-action=start]')?.addEventListener('click', startRace);
     app.querySelector('[data-action=gadgets]').addEventListener('click', showGadgetView);
     app.querySelector('[data-action=share]').addEventListener('click', () => share(app.querySelector('[data-action=share]')));
+    app.querySelector('[data-action=invite]').addEventListener('click', showInviteView);
+  }
+
+  /**
+   * Bjud in vänner: the friends of the signed-in player, each with a button that sends an invite to this room,
+   * and how it was answered. A friend who accepts comes into the room by themselves.
+   */
+  function showInviteView() {
+    view = 'invite';
+    app.innerHTML = `
+      <main class="start">
+        <div class="start-inner remote invite-view">
+          <h1 class="choice-title">Bjud in vänner</h1>
+          <div class="muted">De får en fråga om de vill gå med i rum ${escapeHtml(room.code)}. Säger de ja kommer de
+            hit direkt.</div>
+          <ul class="invite-list"><li class="muted">Hämtar dina vänner …</li></ul>
+          <div class="muted invite-message" role="status"></div>
+          <button class="btn back-button" data-action="back">← Tillbaka till rummet</button>
+        </div>
+      </main>`;
+    let open = true;
+    let timer = null;
+    const close = () => {
+      open = false;
+      clearTimeout(timer);
+      showRoomView();
+    };
+    app.querySelector('[data-action=back]').addEventListener('click', close);
+    const list = app.querySelector('.invite-list');
+    const message = app.querySelector('.invite-message');
+    if (!isOnline() || !currentPlayer()) {
+      list.innerHTML = `<li class="muted">Logga in för att bjuda in vänner: tryck på 👤 uppe till höger på
+        startskärmen. Du kan också dela länken till rummet eller säga koden.</li>`;
+      return;
+    }
+    const said = { waiting: 'Inbjuden – väntar på svar', accepted: 'Har tackat ja ✓', declined: 'Tackade nej' };
+    const draw = (mates, answers) => {
+      if (!open || view !== 'invite') return;
+      if (mates.length === 0) {
+        list.innerHTML = `<li class="muted">Du har inga vänner än. Lägg till vänner under 👤 på startskärmen.</li>`;
+        return;
+      }
+      const inRoom = new Set(room.players.map((p) => p.name));
+      list.innerHTML = mates.map((m) => {
+        const answer = answers.get(m.id);
+        const here = inRoom.has(m.username);
+        const state = here ? 'Är i rummet' : answer ? said[answer] : '';
+        const again = answer === 'declined' || answer === 'waiting';
+        return `<li class="invite-row"><span class="invite-name">${escapeHtml(m.username)}</span>
+          <span class="muted invite-state ${answer ?? ''}">${escapeHtml(state)}</span>
+          ${here || answer === 'accepted' ? '' : `<button class="btn" data-invite="${escapeHtml(m.id)}">${
+            again ? 'Fråga igen' : 'Bjud in'}</button>`}</li>`;
+      }).join('');
+      list.querySelectorAll('[data-invite]').forEach((button) => button.addEventListener('click', async () => {
+        button.disabled = true;
+        button.textContent = 'Skickar …';
+        try {
+          const problem = await sendInvite(button.dataset.invite, room.code);
+          message.textContent = problem ?? '';
+        } catch (e) {
+          message.textContent = e.message;
+        }
+        look();
+      }));
+    };
+    let mates = null;
+    const look = async () => {
+      clearTimeout(timer);
+      try {
+        mates ??= (await friends()).filter((m) => m.state === 'friend');
+        draw(mates, await inviteAnswers(room.code));
+      } catch (e) {
+        if (open) message.textContent = e.message;
+      }
+      if (open && view === 'invite') timer = setTimeout(look, INVITE_LOOK_MS);
+    };
+    look();
   }
 
   function showPlayers() {

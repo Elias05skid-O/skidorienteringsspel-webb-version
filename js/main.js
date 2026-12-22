@@ -5,7 +5,8 @@ import { MAX_PADS } from './gamepads.js';
 import { loadCatalog, loadCourse } from './course.js';
 import { dailyId, randomId, generatedTitle, baseCourseOf, drawPreview, KINDS, mapName } from './dailyCourse.js';
 import { showHelp, isNewPlayer } from './help.js';
-import { isTopplistaCourse, topplista, saveRun, routeOf, currentPlayer, friendAsks } from './topplista.js';
+import { isTopplistaCourse, topplista, saveRun, routeOf, currentPlayer, friendAsks, invites, answerInvite,
+  onAccountChange } from './topplista.js';
 import { startRace, SkiingMode, isTouchDevice } from './race.js';
 import { mirrorCourse } from './mirror.js';
 import { bluetooth, ErgState, BOOST_STEPS, describeBoost, isDemo } from './erg.js';
@@ -36,8 +37,8 @@ function show(html) {
 // ---------------------------------------------------------------- start screen
 
 function showStart() {
-  const daily = Object.values(KINDS).map((k) => `
-    <button class="btn daily-quick" data-daily-start="${k.key}">${k.title}</button>`).join('');
+  const today = dailyId();
+  const daily = `<button class="btn daily-quick" data-daily-start>${KINDS[today.split('-')[1]].title}</button>`;
   show(`
     <main class="start">
       <button class="btn account-chip" data-account>👤 ${escapeHtml(currentPlayer()?.username ?? 'Logga in / Skapa konto')}</button>
@@ -59,7 +60,7 @@ function showStart() {
         </div>
         <div class="daily-row">
           <span class="daily-label">📅 Dagens bana</span>${daily}
-          <small class="daily-note">🏆 Samma bana för alla i dag, med topplista</small>
+          <small class="daily-note">🏆 En ny bana varje dag, samma för alla, med topplista</small>
         </div>
         <button class="btn help-button" data-help="goal">❓ Så spelar du</button>
       </div>
@@ -68,7 +69,7 @@ function showStart() {
     skierg: () => showCourses('skierg') };
   app.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', go[b.dataset.go]));
   app.querySelectorAll('[data-daily-start]').forEach((b) => b.addEventListener('click', () => {
-    chosen.made = dailyId(b.dataset.dailyStart);
+    chosen.made = dailyId();
     showCourses('solo');
   }));
   app.querySelector('[data-account]').addEventListener('click', () => openAccount(showStart));
@@ -130,15 +131,8 @@ async function showCourses(kind) {
             : 'Välj tävlingstyp, år, tävling, klass och bana. Kartan visas bredvid.'}</div>
         </div>
         <div class="select-actions">
-          <div class="pop-wrap">
-            <button class="btn" data-action="daily" aria-expanded="false"
-              title="Nya banor som spelet lägger på kartorna – nya varje dag, samma för alla">📅 Dagens bana ▾</button>
-            <div class="pop-menu" data-menu="daily" hidden>
-              <button class="btn" data-daily="sprint"><b>Dagens sprint</b><small>ca 3 km, 8–13 kontroller</small></button>
-              <button class="btn" data-daily="medel"><b>Dagens medeldistans</b><small>ca 7 km, 14–20 kontroller</small></button>
-              <button class="btn" data-daily="lang"><b>Dagens långdistans</b><small>ca 16 km, 22–30 kontroller, 3–4 kartor</small></button>
-            </div>
-          </div>
+          <button class="btn" data-daily
+            title="En ny bana som spelet lägger på en av kartorna – ny varje dag, samma för alla">📅 Dagens bana</button>
           <div class="pop-wrap">
             <button class="btn" data-action="random" aria-expanded="false">🎲 Slumpa bana ▾</button>
             <div class="pop-menu" data-menu="random" hidden>
@@ -212,7 +206,7 @@ async function showCourses(kind) {
     event.currentTarget.setAttribute('aria-expanded', String(open));
   }));
   app.addEventListener('click', closeMenus);
-  app.querySelectorAll('[data-daily]').forEach((b) => b.addEventListener('click', () => chooseMade(dailyId(b.dataset.daily))));
+  app.querySelector('[data-daily]').addEventListener('click', () => chooseMade(dailyId()));
   app.querySelector('[data-random=existing]').addEventListener('click', () => {
     choose(allCourses[Math.floor(Math.random() * allCourses.length)]);
   });
@@ -601,6 +595,78 @@ function showProblem(title, error, back) {
     </main>`);
   app.querySelector('[data-action=back]').addEventListener('click', back);
 }
+
+// ---------------------------------------------------------------- invites to a friend's room
+
+/** How often the game looks for invites while signed in and the page is shown, in milliseconds. */
+const INVITE_LOOK_MS = 15000;
+let inviteTimer = null;
+/** The invites answered here, so they are not shown again before the server knows. */
+const answeredInvites = new Set();
+
+/** Looks for invites now, and again in a while. */
+async function lookForInvites() {
+  clearTimeout(inviteTimer);
+  if (currentPlayer() && !document.hidden) {
+    try {
+      showInvites(await invites());
+    } catch {
+      // Not now: looked at again in a while.
+    }
+  } else if (!currentPlayer()) {
+    showInvites([]);
+  }
+  inviteTimer = setTimeout(lookForInvites, INVITE_LOOK_MS);
+}
+
+/** A box at the top for each invite (at most three): who asks, and Gå med or Avböj. */
+function showInvites(list) {
+  const shown = list.filter((i) => !answeredInvites.has(i.id)).slice(0, 3);
+  let box = document.querySelector('.invite-toasts');
+  const key = shown.map((i) => i.id).join(',');
+  if (box?.dataset.key === key) return;
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'invite-toasts';
+    document.body.append(box);
+  }
+  box.dataset.key = key;
+  box.innerHTML = shown.map((i) => `
+    <div class="invite-toast" role="alert" data-id="${i.id}">
+      <span>🎿 <b>${escapeHtml(i.username)}</b> bjuder in dig till sitt rum <b>${escapeHtml(i.room_code)}</b>.
+        Vill du gå med?</span>
+      <span class="invite-buttons">
+        <button class="btn primary" data-answer="yes">Gå med</button>
+        <button class="btn" data-answer="no">Avböj</button>
+      </span>
+    </div>`).join('');
+  box.querySelectorAll('.invite-toast').forEach((toast) => toast.querySelectorAll('[data-answer]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const id = Number(toast.dataset.id);
+      const accept = button.dataset.answer === 'yes';
+      answeredInvites.add(id);
+      toast.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      try {
+        const code = await answerInvite(id, accept);
+        toast.remove();
+        box.dataset.key = '';
+        // Going in: whatever is shown now (also another room) is left, and the friend's room joined.
+        if (accept && code) showRemote({ code, join: true });
+        else if (accept) showRemote({ message: 'Inbjudan har gått ut. Be om en ny, eller skriv rumskoden.' });
+      } catch (e) {
+        answeredInvites.delete(id);
+        toast.querySelector('span').textContent = e.message;
+        toast.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+      }
+    });
+  }));
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) lookForInvites();
+});
+onAccountChange(() => lookForInvites());
+lookForInvites();
 
 if (isDemo()) console.info('SkiErg-demo: Anslut SkiErg ger en påhittad SkiErg.');
 // A link to a room (?rum=K7MX) opens Spela flera på håll with the code filled in.

@@ -22,7 +22,15 @@ bara ens eget bästa på den egna enheten.
 - `friendships`: vänförfrågningar. Man blir vänner när den andra säger ja, eller direkt om båda har frågat.
 - `best_runs`: varje spelares bästa tid på varje Dagens bana, med mellantider och vägen man åkte (för
   *Kolla om*). Bara `submit_run` skriver här, och den sparar bara en bättre tid.
-- Alla får läsa topplistan och namnen. Ens vänskaper syns bara för de två det gäller.
+- `room_invites`: inbjudningar till rum (*Bjud in vänner*). Bara vänner kan bjuda in varandra, och bara
+  genom funktionerna `send_invite`, `my_invites`, `answer_invite` och `invite_answers`. En inbjudan gäller i
+  30 minuter.
+- Alla får läsa topplistan och namnen. Ens vänskaper och inbjudningar syns bara för de två det gäller.
+
+## Lägga till inbjudningarna i ett projekt som redan finns
+
+Har du redan kört `schema.sql` innan inbjudningarna fanns: kör `inbjudningar.sql` en gång på samma sätt
+(**SQL Editor → New query** → klistra in → **Run**). Det går att köra den flera gånger.
 
 Tiderna räknas i webbläsaren, så den som verkligen vill fuska kan skicka en påhittad tid. Servern kollar
 bara att tiden och vägen ser rimliga ut. Tiderna går att ta bort i **Table Editor → best_runs**.

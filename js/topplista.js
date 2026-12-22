@@ -211,6 +211,41 @@ export function removeFriend(id) {
   return rpc('remove_friend', { p_other: id });
 }
 
+// ---------------------------------------------------------------- invites to rooms
+
+/**
+ * Invites a friend to a room (Spela på distans).
+ * @returns a sentence for the player when it did not work, or null when it was sent
+ */
+export async function sendInvite(friendId, roomCode) {
+  const result = await rpc('send_invite', { p_other: friendId, p_code: roomCode });
+  if (result === 'sent') return null;
+  return {
+    'not-friends': 'Ni är inte vänner längre.',
+    'bad-code': 'Rummet har en konstig kod.',
+    'too-many': 'Du har skickat många inbjudningar nyss. Vänta en stund.',
+    'not-logged-in': 'Logga in först.',
+  }[result] ?? result;
+}
+
+/** Invites to me that wait for an answer: [{ id, username, room_code, created_at }], newest first. */
+export async function invites() {
+  if (!isOnline() || !session) return [];
+  return rpc('my_invites', {});
+}
+
+/** Answers an invite: the room code when accepted (null if it is too old), nothing when declined. */
+export function answerInvite(id, accept) {
+  return rpc('answer_invite', { p_id: id, p_accept: accept });
+}
+
+/** How my invites to a room were answered: Map of friend id → 'waiting' | 'accepted' | 'declined'. */
+export async function inviteAnswers(roomCode) {
+  if (!isOnline() || !session) return new Map();
+  const rows = await rpc('invite_answers', { p_code: roomCode });
+  return new Map(rows.map((r) => [r.receiver, r.status]));
+}
+
 // ---------------------------------------------------------------- the topplista
 
 /**

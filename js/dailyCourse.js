@@ -1,4 +1,4 @@
-// Banor som spelet lägger själv: Dagens sprint, medeldistans och långdistans (samma för alla en dag) och en
+// Banor som spelet lägger själv: Dagens bana (en om dagen, samma för alla: sprint, medel eller lång) och en
 // slumpad ny bana. The printed course is taken off the map (eraseWorker.js) and a course is laid the way a course
 // setter would (see makeLayout): controls at trail junctions, about as long and with about as many controls as the
 // real races of that kind, legs of different lengths with route choices, no control on the way of another leg, no
@@ -6,7 +6,7 @@
 // race on that map had them.
 //
 // The id says it all, so that everyone in a room gets the same course: "dagens-sprint-2026-12-21" (that day's
-// sprint), "slump-medel-1a2b3c4d" (a course made from that number) or "slump-lang-1a2b3c4d@<course id>" (made
+// one Dagens bana, which is a sprint, a medeldistans or a långdistans by chance), "slump-medel-1a2b3c4d" (a course made from that number) or "slump-lang-1a2b3c4d@<course id>" (made
 // on that course's map, such as a map with no course of its own: mapOnly in the catalog).
 import { loadCatalog, loadCourse, TrailType } from './course.js';
 
@@ -54,9 +54,20 @@ const AROUND_METERS = 450;
 const CLOSE_LOOK = 12;
 
 /** The id of today's course of a kind ('sprint', 'medel' or 'lang'). */
-export function dailyId(kind, date = new Date()) {
+export function dailyId(date = new Date()) {
   const day = Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS);
-  return `dagens-${kind}-${new Date(day * DAY_MS).toISOString().slice(0, 10)}`;
+  const text = new Date(day * DAY_MS).toISOString().slice(0, 10);
+  return `dagens-${dailyKind(text)}-${text}`;
+}
+
+/**
+ * The one Dagens bana of a day is a sprint, a medeldistans or a långdistans, each as likely (one in three),
+ * chosen from the date so that it is the same for everyone.
+ * @param text the day, as ÅÅÅÅ-MM-DD
+ */
+export function dailyKind(text) {
+  const kinds = Object.keys(KINDS);
+  return kinds[Math.floor(random(hash(`dagens ${text}`))() * kinds.length)];
 }
 
 /** The id of a new course made on chance: a kind and a map on chance too. */
