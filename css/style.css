@@ -722,24 +722,19 @@ h1, h2, h3 { margin: 0; }
 
 .replay { position: fixed; inset: 0; z-index: 90; background: var(--background); }
 .replay-map { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
-.replay-side { position: absolute; top: 12px; right: 12px; width: min(300px, 45vw); max-height: calc(100% - 110px);
-  display: flex; flex-direction: column; padding: 10px; gap: 6px; }
-.replay-side header { display: flex; align-items: center; justify-content: space-between; }
-.replay-list { list-style: none; padding: 0; margin: 0; overflow-y: auto; }
-.replay-list li { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; cursor: pointer; }
-.replay-list li:hover { background: var(--hover); }
-.replay-list li.chosen { background: rgb(214, 236, 255); font-weight: 700; }
-.replay-list .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.replay-list .time { font-variant-numeric: tabular-nums; }
-.replay-list .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; border: 2px solid #fff; box-shadow: 0 0 0 1px #0004; }
-.replay-hint { font-size: 13px; margin: 0; }
+/* Kolla om: the map has the whole screen; only a small ✕ and the bar at the bottom lie over it. */
+.replay-close { position: absolute; top: 12px; right: 12px; width: 44px; height: 44px; padding: 0; border-radius: 50%;
+  font-size: 18px; box-shadow: 0 2px 8px rgba(0, 0, 0, .18); }
 .replay-bar { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; flex-wrap: wrap; align-items: center;
   gap: 8px; padding: 10px; }
 .replay-bar input[type=range] { flex: 1; min-width: 140px; }
 .replay-clock { font-variant-numeric: tabular-nums; min-width: 4.5em; }
-.replay-speeds .btn.chosen { background: var(--accent); border-color: var(--accent); color: #fff; }
+.replay-speed { min-width: 4em; font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) {
-  .replay-side { left: 12px; right: 12px; width: auto; max-height: 34vh; }
+  .replay-bar { flex-wrap: nowrap; gap: 6px; padding: 6px 8px; left: 8px; right: 8px; bottom: 8px; }
+  .replay-bar input[type=range] { min-width: 0; }
+  .replay-clock { min-width: 3.2em; }
+  .replay-close { top: 8px; right: 8px; }
   .account-chip { top: 8px; right: 8px; }
 }
 .account-message[role=status] { color: var(--title); }
@@ -783,7 +778,7 @@ h1, h2, h3 { margin: 0; }
 .push-button.dodge b { font-size: 9px; }
 /* 🎵 music on/off (js/music.js) */
 .music-toggle { min-width: 44px; font-size: 18px; padding: 0 10px; }
-.start-music { position: absolute; top: 14px; left: 14px; }
+.start-music { position: absolute; top: 14px; left: 14px; height: 46px; }
 @media (max-width: 520px) { .start-music { top: 8px; left: 8px; } }
 /* Mina pokaler in the account box */
 .my-trophies { display: grid; gap: 8px; margin-bottom: 6px; }
@@ -800,3 +795,8 @@ h1, h2, h3 { margin: 0; }
 @media (max-width: 520px) {
   .beta-tag { position: absolute; top: -8px; right: 8px; margin: 0; padding: 0 5px; font-size: 9px; box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
 }
+/* Fingers pinch to zoom: no − and + on a touch screen. */
+@media (pointer: coarse) { .replay-zoom { display: none; } }
+.start-replay { margin-top: 10px; width: 100%; }
+/* On a phone the 🎵 and account buttons sit above the heading, not over it. */
+@media (max-width: 520px) { .start:has(> .start-music) { padding-top: 64px; } }

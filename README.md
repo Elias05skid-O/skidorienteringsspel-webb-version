@@ -183,8 +183,10 @@ länge hjälpen är öppen). Första gången visar startskärmen en gul ruta, *N
 Dagens bana har en topplista (`js/topplista.js`). Banan körs bara i Fri åkning, med samma fart för alla
 (samma som Normal i flerspelarläget), med fast kraft och tempo, och vägen man åker spelas in var 0,5 s. Vid mål sparas tiden. Topplistan under
 kartan visar alla som kört banan, snabbast först. Ens vänner har ★ och ens egen rad är blå.
-*▶ Kolla om* (`js/replay.js`) spelar upp allas snabbaste åkningar samtidigt på kartan, med tid,
-hastighet ×5–×60, zoom och följ en åkare.
+*▶ Kolla om* (`js/replay.js`), under banans topplista och på startskärmens topplista, spelar upp allas
+snabbaste åkningar samtidigt på kartan. Kartan har hela skärmen: bara ett litet ✕ och en rad längst ner
+(spela/pausa, tid, hastighet ×5–×60 som man trycker sig igenom, och − + på datorn). Tryck på en åkare för att
+följa hen, bredvid för att sluta; dra för att flytta, scrolla eller nyp för att zooma.
 
 Konton och vänner (`js/account.js`) kräver ett Supabase-projekt, se `supabase/README.md`. Tills
 `js/onlineConfig.js` är ifylld sparas ens bästa tid bara på den egna enheten.

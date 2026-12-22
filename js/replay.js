@@ -1,5 +1,6 @@
 // Kolla om: everyone's best race on a course played again at the same time on the map, as a Livelox replay.
-// Each skier is a dot with a tail of the last half minute, at the place their recorded route had them.
+// Each skier is a dot with a tail of the last half minute, at the place their recorded route had them. Nothing
+// covers the map but a small ✕ and the bar at the bottom: a tap on a skier follows them.
 import { drawPreview } from './dailyCourse.js';
 import { ROUTE_STEP } from './race.js';
 import { TAIL_SECONDS } from './skier.js';
@@ -24,25 +25,16 @@ export function showReplay(course, runners) {
   overlay.className = 'replay';
   overlay.innerHTML = `
     <canvas class="replay-map"></canvas>
-    <aside class="replay-side card">
-      <header><b>Kolla om</b><button class="btn" data-close aria-label="Stäng">✕</button></header>
-      <ol class="replay-list">${shown.map((r, i) => `
-        <li data-i="${i}"><span class="dot" data-color="${i}"></span>
-          <span class="name">${r.place}. ${escapeHtml(r.username)}${r.friend ? ' ★' : ''}${r.mine && r.username !== 'Du' ? ' (du)' : ''}</span>
-          <span class="time">${formatTime(r.seconds)}</span></li>`).join('')}</ol>
-      <p class="muted replay-hint">Tryck på ett namn för att följa hen. Dra i kartan för att flytta, scrolla eller nyp för att zooma.</p>
-    </aside>
+    <button class="btn replay-close" data-close aria-label="Stäng" title="Stäng (Esc)">✕</button>
     <footer class="replay-bar card">
-      <button class="btn primary" data-play>⏸</button>
+      <button class="btn primary" data-play aria-label="Spela och pausa">⏸</button>
       <input type="range" min="0" step="0.5" data-time aria-label="Tid">
       <b class="replay-clock">0:00</b>
-      <span class="replay-speeds">${SPEEDS.map((s) => `<button class="btn" data-speed="${s}">×${s}</button>`).join('')}</span>
-      <button class="btn" data-zoom="out" aria-label="Zooma ut">−</button>
-      <button class="btn" data-zoom="in" aria-label="Zooma in">+</button>
+      <button class="btn replay-speed" data-speed title="Hur fort det spelas upp">×${DEFAULT_SPEED}</button>
+      <button class="btn replay-zoom" data-zoom="out" aria-label="Zooma ut">−</button>
+      <button class="btn replay-zoom" data-zoom="in" aria-label="Zooma in">+</button>
     </footer>`;
   document.body.append(overlay);
-  // The colours of the dots, set from here: the page's rules allow no inline styles in its HTML.
-  overlay.querySelectorAll('.dot').forEach((dot) => { dot.style.background = cssColor(shown[Number(dot.dataset.color)].color); });
 
   const canvas = overlay.querySelector('canvas');
   const g = canvas.getContext('2d');
@@ -142,9 +134,10 @@ export function showReplay(course, runners) {
     if (on && time >= end) time = 0;
     playButton.textContent = on ? '⏸' : '▶';
   };
+  const speedButton = overlay.querySelector('[data-speed]');
   const setSpeed = (s) => {
     speed = s;
-    overlay.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('chosen', Number(b.dataset.speed) === s));
+    speedButton.textContent = `×${s}`;
   };
   const setZoom = (z) => {
     zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
@@ -152,26 +145,47 @@ export function showReplay(course, runners) {
   const setFollow = (i) => {
     follow = follow === i ? null : i;
     if (follow !== null && zoom < 3) setZoom(3);
-    overlay.querySelectorAll('.replay-list li').forEach((li) => li.classList.toggle('chosen', Number(li.dataset.i) === follow));
+  };
+  /** The skier whose dot is nearest a point on the screen, within a finger's reach, or null. */
+  const runnerAt = (clientX, clientY) => {
+    const rect = canvas.getBoundingClientRect();
+    const ratio = window.devicePixelRatio || 1;
+    const scale = fitScale() * zoom;
+    const x = ((clientX - rect.left) * ratio - canvas.width / 2) / scale + center.x;
+    const y = ((clientY - rect.top) * ratio - canvas.height / 2) / scale + center.y;
+    const reach = 28 * ratio / scale;
+    let best = null;
+    let bestDistance = reach;
+    shown.forEach((r, i) => {
+      const p = at(r.route, Math.min(time, r.seconds));
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d < bestDistance) {
+        best = i;
+        bestDistance = d;
+      }
+    });
+    return best;
   };
 
   playButton.addEventListener('click', () => setPlaying(!playing));
   slider.addEventListener('input', () => { time = Number(slider.value); });
-  overlay.querySelectorAll('[data-speed]').forEach((b) => b.addEventListener('click', () => setSpeed(Number(b.dataset.speed))));
+  speedButton.addEventListener('click', () => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]));
   overlay.querySelector('[data-zoom=in]').addEventListener('click', () => setZoom(zoom * 1.5));
   overlay.querySelector('[data-zoom=out]').addEventListener('click', () => setZoom(zoom / 1.5));
-  overlay.querySelectorAll('.replay-list li').forEach((li) => li.addEventListener('click', () => setFollow(Number(li.dataset.i))));
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     setZoom(zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
   }, { passive: false });
 
-  // Dragging moves the map (and stops following); two fingers zoom.
+  // Dragging moves the map (and stops following); two fingers zoom. A tap on a skier follows them, a tap
+  // beside stops following.
   const pointers = new Map();
   let pinch = null;
+  let tap = null;
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    tap = pointers.size === 1 ? { x: e.clientX, y: e.clientY } : null;
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       pinch = { distance: Math.hypot(a.x - b.x, a.y - b.y), zoom };
@@ -181,6 +195,8 @@ export function showReplay(course, runners) {
     const before = pointers.get(e.pointerId);
     if (!before) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 8) return;
+    tap = null;
     if (pointers.size === 2 && pinch) {
       const [a, b] = [...pointers.values()];
       setZoom(pinch.zoom * Math.hypot(a.x - b.x, a.y - b.y) / Math.max(1, pinch.distance));
@@ -191,6 +207,12 @@ export function showReplay(course, runners) {
     center = { x: center.x - (e.clientX - before.x) / scale, y: center.y - (e.clientY - before.y) / scale };
   });
   const lift = (e) => {
+    if (tap && e.type === 'pointerup') {
+      const hit = runnerAt(e.clientX, e.clientY);
+      if (hit !== null) setFollow(hit);
+      else if (follow !== null) setFollow(follow);
+    }
+    tap = null;
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinch = null;
   };

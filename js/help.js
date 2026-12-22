@@ -58,7 +58,8 @@ const TOPICS = [
       standardåkaren och inga motionärer. Den körs i Fri åkning med samma fart för alla (som i flerspelarläget), och
       tiden hamnar på <b>🏆 topplistan</b> om den är ditt bästa och du är inloggad, var du än åker: själv, i ett rum
       eller med Xbox-kontroller (där är Spelare 1 den som är inloggad). Med SkiErg går den inte. Där syns alla som kört banan, snabbast först, och dina vänner
-      märks med ★. Med <b>▶ Kolla om</b> ser du allas snabbaste åkningar samtidigt på kartan. Den som är
+      märks med ★. Med <b>▶ Kolla om</b> ser du allas snabbaste åkningar samtidigt på kartan – tryck på en åkare för att
+      följa hen. Den som är
       snabbast när dagen är slut vinner en 🏆, och topplistan visar hur många dagens banor var och en har vunnit.</p>
       <p><b>Pokaler</b> – 🏆 för varje Dagens bana du vinner, och 🥇 banrekord för varje bana där du har snabbaste
       tiden i Tävla. Du ser dina under 👤 Konto.</p>

@@ -124,12 +124,38 @@ async function showStartTopplista(id) {
     ${champions.length ? `<div class="start-champions muted">Flest vunna dagens banor: ${champions.map((w) =>
       `${escapeHtml(w.username)} 🏆${w.wins}`).join(' · ')}</div>` : ''}
     ${leaders.length ? `<div class="start-champions muted">Flest banrekord: ${leaders.map((w) =>
-      `${escapeHtml(w.username)} 🥇${w.leads.length}`).join(' · ')}</div>` : ''}`;
+      `${escapeHtml(w.username)} 🥇${w.leads.length}`).join(' · ')}</div>` : ''}
+    ${rows.length ? '<button class="btn primary small-button start-replay" data-replay>▶ Kolla om – allas snabbaste</button>' : ''}`;
   box.hidden = false;
+  box.querySelector('[data-replay]')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    watchAgain(id, rows, e.currentTarget);
+  });
   box.addEventListener('click', () => {
     chosen.made = id;
     showCourses('solo');
   });
+}
+
+/**
+ * Kolla om: loads everyone's way on a course (the 30 fastest, with all friends and oneself) and plays them again.
+ * @param button the button pressed, which says that it is loading
+ */
+async function watchAgain(id, rows, button) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Hämtar åkningarna …';
+  try {
+    const picked = rows.filter((r, i) => i < 30 || r.friend || r.mine);
+    const [course, routes, { showReplay }] = await Promise.all([loadCourse(id),
+      Promise.all(picked.map((r) => routeOf(id, r.userId).catch(() => null))), import('./replay.js')]);
+    showReplay(course, picked.map((r, i) => ({ ...r, route: routes[i] })));
+  } catch (e) {
+    button.textContent = `Gick inte: ${e.message}`;
+    return;
+  }
+  button.disabled = false;
+  button.textContent = label;
 }
 
 // ---------------------------------------------------------------- course list
@@ -512,25 +538,7 @@ async function showCourses(kind) {
           <span class="who">${escapeHtml(w.username)}${userId === me?.id ? ' (du)' : ''}</span>
           <span class="time">${daily ? `🏆 ${w.wins}` : `🥇 ${w.leads.length}`}</span></li>`).join('')}</ol>` : ''}`;
     topplistaBox.querySelector('[data-account]').addEventListener('click', () => openAccount(() => showTopplista(id)));
-    topplistaBox.querySelector('[data-replay]')?.addEventListener('click', () => watchAgain(id, rows));
-  }
-
-  /** Kolla om: loads everyone's way (the 30 fastest, with all friends and oneself) and plays them again. */
-  async function watchAgain(id, rows) {
-    const button = topplistaBox.querySelector('[data-replay]');
-    button.disabled = true;
-    button.textContent = 'Hämtar åkningarna …';
-    try {
-      const picked = rows.filter((r, i) => i < 30 || r.friend || r.mine);
-      const [course, routes, { showReplay }] = await Promise.all([loadCourse(id),
-        Promise.all(picked.map((r) => routeOf(id, r.userId).catch(() => null))), import('./replay.js')]);
-      showReplay(course, picked.map((r, i) => ({ ...r, route: routes[i] })));
-    } catch (e) {
-      button.textContent = `Gick inte: ${e.message}`;
-      return;
-    }
-    button.disabled = false;
-    button.textContent = '▶ Kolla om – allas snabbaste';
+    topplistaBox.querySelector('[data-replay]')?.addEventListener('click', (e) => watchAgain(id, rows, e.currentTarget));
   }
 
   function buildModeButtons(area) {
