@@ -17,12 +17,20 @@ const DIRECTION_LENGTH = 12;
 const HEADING_LENGTH = 5;
 /** How far along to look to tell which of two trails leaving in the same direction is the left one. */
 const LATER_LENGTH = 30;
+/**
+ * A stub this short (pixels) that ends at once is not a way to choose: a leftover of the map reading, or a
+ * trail end no one skis into. It does not make a junction, so a chosen turn waits for the real one.
+ */
+const STUB = 14;
 
 export const Turn = {
   NONE: { name: '–' },
   LEFT: { name: 'vänster' },
   RIGHT: { name: 'höger' },
   STRAIGHT: { name: 'rakt fram' },
+  /** Pressed twice: in a junction with two trails to the left (five ways in all), the other of them. */
+  LEFT2: { name: 'andra vänster' },
+  RIGHT2: { name: 'andra höger' },
 };
 
 export const Stop = { NONE: 'NONE', TRAIL_ENDS: 'TRAIL_ENDS', CHOOSE_WAY: 'CHOOSE_WAY' };
@@ -148,6 +156,7 @@ export class TrailFollower {
         const internal = e !== this.edge && candidate.length <= JUNCTION_LINK
           && inside.has(candidate.from) && inside.has(candidate.to);
         if (internal) continue;
+        if (e !== this.edge && this.isStub(e, from)) continue;
         for (const fwd of [true, false]) {
           if ((fwd ? candidate.from : candidate.to) !== from) continue;
           if (e === this.edge && fwd !== this.forward) continue;
@@ -162,6 +171,14 @@ export class TrailFollower {
       }
     }
     return options;
+  }
+
+  /** True if the edge, left from the node, is a short stub that ends at once (see STUB). */
+  isStub(e, from) {
+    const edge = this.graph.edge(e);
+    if (edge.length > STUB || edge.from === edge.to) return false;
+    const end = edge.from === from ? edge.to : edge.from;
+    return this.graph.edgesAt(end).length === 1;
   }
 
   /** The nodes of the junction at a node, each with the shortest way there through the junction. */
@@ -244,12 +261,26 @@ export class TrailFollower {
     const leftAhead = leftmost !== straightest && Math.abs(leftmost.relative) <= FORK
       && Math.abs(straightest.relative) <= FORK;
     let chosen = null;
-    if (this.planned === Turn.RIGHT
+    // Five ways (four out): the trail between the straight one and the outermost on one side is chosen by
+    // pressing that side twice. In other junctions pressing twice is as pressing once.
+    let planned = this.planned;
+    if (planned === Turn.LEFT2 || planned === Turn.RIGHT2) {
+      const left = planned === Turn.LEFT2;
+      const inner = byRelative.length >= 4
+        ? byRelative.filter((o) => o !== straight && o !== leftmost && o !== rightmost
+          && (left ? o.relative < straight.relative : o.relative > straight.relative))[0] : undefined;
+      if (inner) {
+        this.planned = Turn.NONE;
+        return inner;
+      }
+      planned = left ? Turn.LEFT : Turn.RIGHT;
+    }
+    if (planned === Turn.RIGHT
       && (waiting || fork || rightAhead || isRight(rightmost, byRelative[byRelative.length - 2]))) {
       chosen = rightmost;
-    } else if (this.planned === Turn.LEFT && (waiting || fork || leftAhead || isLeft(leftmost, byRelative[1]))) {
+    } else if (planned === Turn.LEFT && (waiting || fork || leftAhead || isLeft(leftmost, byRelative[1]))) {
       chosen = leftmost;
-    } else if (this.planned === Turn.STRAIGHT) {
+    } else if (planned === Turn.STRAIGHT) {
       chosen = straight;
     }
     if (chosen !== null) {

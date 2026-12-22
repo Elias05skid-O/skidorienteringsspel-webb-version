@@ -64,7 +64,10 @@ const TOPICS = [
       <p><b>🚣 SkiErg</b> – anslut en SkiErg med Bluetooth, så åker du på kartan när du drar. Vägen i nästa
       korsning väljer du med tangenterna, skärmen eller en <b>Xbox-kontroll</b>: höger spak åt höger = höger,
       åt vänster = vänster, nedåt = vänd (uppåt = rakt fram), eller knapparna <b>Y</b> höger, <b>A</b> vänster,
-      <b>B</b> vänd (<b>X</b> rakt fram). Tryck på en knapp på kontrollen en gång så hittar spelet den.</p>`,
+      <b>B</b> vänd (<b>X</b> rakt fram). Tryck på en knapp på kontrollen en gång så hittar spelet den.
+      I de få korsningarna med fem vägar (två åt samma håll) tar ett dubbeltryck åt vänster eller höger den
+      andra vägen på den sidan. Kameran visar sträckan du åker så stort som möjligt, och ⛶ (eller F) ger
+      helskärm.</p>`,
   },
   {
     key: 'gadgets', title: 'Prylar och motionärer',

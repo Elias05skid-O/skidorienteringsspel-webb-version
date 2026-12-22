@@ -84,6 +84,13 @@ const READ_AHEAD_MOST = 0.7;
 /** … framing the skier, this control and the next one in this share of the free part of the screen. */
 const READ_AHEAD_WIDTH = 0.85;
 const READ_AHEAD_HEIGHT = 0.85;
+/**
+ * With a SkiErg the camera shows the leg being skied as large as it can: the skier and the control fill the free
+ * part of the screen, with only this much room round them (control radii), and the next leg is not read in.
+ */
+const ERG_FRAME_PAD = 1.6;
+const ERG_FRAME_SHARE = 0.94;
+const ERG_FRAME_MIN = 8;
 /** How quickly the camera follows: moving, zooming, and turning to a new leg (the player's own zoom is at once). */
 const CAMERA_SECONDS = 0.25;
 const ZOOM_SECONDS = 0.3;
@@ -220,7 +227,8 @@ class Race {
     this.menuItems = this.cornerMenuItems();
     // On a phone, a full screen button of its own just left of the ☰ menu; not when opened from the home
     // screen, which fills the screen already.
-    this.fullscreenButton = Boolean(this.menuItems) && this.touch && !openedAsApp();
+    // With a SkiErg too, on any screen: the map as large as it can be while pulling.
+    this.fullscreenButton = !openedAsApp() && ((Boolean(this.menuItems) && this.touch) || (Boolean(this.erg) && canFullscreen()));
     this.tempoIndex = DEFAULT_TEMPO_INDEX;
     this.pressed = new Set();
     /** The touch stick, from -1 to 1 each way on the screen, or null when it is let go. */
@@ -568,6 +576,7 @@ class Race {
         case 'ArrowUp': case 'KeyW': this.directionPressed(0, -1); break;
         case 'ArrowDown': case 'KeyS': this.directionPressed(0, 1); break;
         case 'KeyR': if (!this.managed) this.startOver(); break;
+        case 'KeyF': if (this.fullscreenButton && canFullscreen()) toggleFullscreen(); break;
         case 'Escape':
           if (this.menuItems) this.toggleCornerMenu();
           else if (!this.managed) this.back();
@@ -691,8 +700,10 @@ class Race {
       if (choice) {
         const [dx, dy] = { right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1] }[choice];
         this.directionPressed(dx, dy);
-        this.showMessage({ right: 'Höger i nästa korsning', left: 'Vänster i nästa korsning', down: 'Vänder',
-          up: 'Rakt fram i nästa korsning' }[choice], 1.5);
+        const twice = this.follower.planned === Turn.LEFT2 || this.follower.planned === Turn.RIGHT2;
+        this.showMessage(twice ? `Andra ${choice === 'left' ? 'vänster' : 'höger'} i nästa korsning (om den har två)`
+          : { right: 'Höger i nästa korsning', left: 'Vänster i nästa korsning', down: 'Vänder',
+            up: 'Rakt fram i nästa korsning' }[choice], 1.5);
       }
       now1.set(p.index, { stick, pressed: p.pressed });
     }
@@ -701,8 +712,10 @@ class Race {
 
   directionPressed(dx, dy) {
     if (this.mode !== SkiingMode.TRAILS || this.finished) return;
-    if (dx < 0) this.follower.plan(Turn.LEFT);
-    else if (dx > 0) this.follower.plan(Turn.RIGHT);
+    // The same side twice in a row: the second trail that way, in a junction of five ways (see choose).
+    const planned = this.follower.planned;
+    if (dx < 0) this.follower.plan(planned === Turn.LEFT || planned === Turn.LEFT2 ? Turn.LEFT2 : Turn.LEFT);
+    else if (dx > 0) this.follower.plan(planned === Turn.RIGHT || planned === Turn.RIGHT2 ? Turn.RIGHT2 : Turn.RIGHT);
     else if (dy < 0) this.follower.plan(Turn.STRAIGHT);
     else if (dy > 0) {
       this.trailHeading += Math.PI;
@@ -1124,7 +1137,8 @@ class Race {
       const keys = touch
         ? 'Tryck vänster / höger del av skärmen för väg i nästa korsning  ·  övre = rakt fram  ·  nedre = vänd'
         : 'A / ← vänster och D / → höger i nästa korsning  ·  W / ↑ rakt fram  ·  S / ↓ vänd  ·  R börja om';
-      const pad = '  ·  🎮 Xbox: höger spak, eller Y höger · A vänster · B vänd';
+      const pad = '  ·  🎮 Xbox: höger spak, eller Y höger · A vänster · B vänd'
+        + (this.fullscreenButton && !touch ? '  ·  F helskärm' : '');
       const pull = touch ? 'Drag-knappen' : 'mellanslag';
       this.help = connected
         ? ['SkiErg ansluten – dra i SkiErgen för att börja  ·  ta kontrollerna i ordning',
@@ -1354,15 +1368,18 @@ class Race {
     const toDown = (p) => -p.x * sin + p.y * cos;
     const fromScreen = (right, down) => ({ x: right * cos - down * sin, y: right * sin + down * cos });
     /** The zoom and middle that frame some points in a share of the free part of the screen. */
+    const smallest = controlRadius * (this.erg ? ERG_FRAME_MIN : FRAME_MIN);
     const frame = (points, pad, shareW, shareH) => {
       const rs = points.map(toRight);
       const ds = points.map(toDown);
-      const width = Math.max(Math.max(...rs) - Math.min(...rs) + 2 * pad, controlRadius * FRAME_MIN);
-      const height = Math.max(Math.max(...ds) - Math.min(...ds) + 2 * pad, controlRadius * FRAME_MIN);
+      const width = Math.max(Math.max(...rs) - Math.min(...rs) + 2 * pad, smallest);
+      const height = Math.max(Math.max(...ds) - Math.min(...ds) + 2 * pad, smallest);
       return { zoom: Math.min(free.width * shareW / width, free.height * shareH / height),
         right: (Math.max(...rs) + Math.min(...rs)) / 2, down: (Math.max(...ds) + Math.min(...ds)) / 2 };
     };
-    const now1 = frame([skier, to], controlRadius * FRAME_PAD, FRAME_WIDTH, FRAME_HEIGHT);
+    const now1 = this.erg
+      ? frame([skier, to], controlRadius * ERG_FRAME_PAD, ERG_FRAME_SHARE, ERG_FRAME_SHARE)
+      : frame([skier, to], controlRadius * FRAME_PAD, FRAME_WIDTH, FRAME_HEIGHT);
     let zoom = clamp(now1.zoom * this.userZoom, MIN_ZOOM, MAX_ZOOM);
     let right = now1.right;
     let down = now1.down;
@@ -1371,7 +1388,7 @@ class Race {
     const after = leg < controls.length - 1 ? controls[leg + 1] : leg === controls.length - 1 ? finish : null;
     const meters = this.course.metersPerPixel || 1;
     const readAhead = clamp(length * READ_AHEAD_SHARE, READ_AHEAD_MIN / meters, length * READ_AHEAD_MOST);
-    const blend = after === null ? 0 : 1 - Math.min(1, Math.max(0, distance(skier, to) - controlRadius) / readAhead);
+    const blend = after === null || this.erg ? 0 : 1 - Math.min(1, Math.max(0, distance(skier, to) - controlRadius) / readAhead);
     if (blend > 0) {
       const ahead = frame([skier, to, after], controlRadius * 3, READ_AHEAD_WIDTH, READ_AHEAD_HEIGHT);
       const aheadZoom = clamp(Math.min(zoom, ahead.zoom * this.userZoom), MIN_ZOOM, MAX_ZOOM);

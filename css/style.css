@@ -755,3 +755,6 @@ h1, h2, h3 { margin: 0; }
 /* Rummet: ledaren bytte bana. */
 .room-course.changed { animation: course-flash 1.6s ease-out; border-radius: 10px; padding: 2px 8px; }
 @keyframes course-flash { from { background: #fff1a8; } to { background: transparent; } }
+
+/* Helskärm i SkiErg-läget på en dator (utan ☰-menyn i hörnet): knappen längst upp till höger på kartan. */
+.race:not(.with-corner-menu) .fullscreen-button { right: max(10px, env(safe-area-inset-right)); }
