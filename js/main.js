@@ -6,7 +6,7 @@ import { loadCatalog, loadCourse } from './course.js';
 import { dailyId, randomId, generatedTitle, baseCourseOf, drawPreview, KINDS, mapName } from './dailyCourse.js';
 import { showHelp, isNewPlayer } from './help.js';
 import { isTopplistaCourse, topplista, saveRun, routeOf, currentPlayer, friendAsks, invites, answerInvite,
-  onAccountChange } from './topplista.js';
+  onAccountChange, fairSettings } from './topplista.js';
 import { startRace, SkiingMode, isTouchDevice } from './race.js';
 import { mirrorCourse } from './mirror.js';
 import { bluetooth, ErgState, BOOST_STEPS, describeBoost, isDemo } from './erg.js';
@@ -167,8 +167,11 @@ async function showCourses(kind) {
   const lists = Object.fromEntries([...app.querySelectorAll('[data-list]')].map((el) => [el.dataset.list, el]));
   const startArea = app.querySelector('.start-area');
   const topplistaBox = app.querySelector('.topplista-box');
-  // Dagens bana is skied freely only (the topplista's way); a SkiErg follows the trails.
-  if (skiErg) app.querySelector('[data-action=daily]').closest('.pop-wrap').hidden = true;
+  // Dagens bana is skied the same way by everyone; with a SkiErg the speed is the puller's own, so not there.
+  if (skiErg) {
+    app.querySelector('[data-daily]').hidden = true;
+    if (isTopplistaCourse(chosen.made)) chosen.made = null;
+  }
   if (skiErg) buildErgArea(startArea);
   else if (kind === 'pads') buildPadsButton(startArea);
   else if (kind === 'room') buildRoomButton(startArea);
@@ -301,10 +304,36 @@ async function showCourses(kind) {
       img.hidden = true;
     }
     startArea.querySelectorAll('[data-start]').forEach((b) => { b.disabled = !course || Boolean(course.mapOnly); });
+    lockSettings(false);
     if (course?.mapOnly) {
       app.querySelector('.preview-title').textContent = mapName(course);
       app.querySelector('.preview-subtitle').textContent = 'Välj sprint, medeldistans eller långdistans – spelet lägger en ny bana på spårsystemet varje gång.';
     }
+  }
+
+  /**
+   * Dagens bana is skied on the same terms by everyone (DAILY_SETTINGS): the choices of gadgets, speed and
+   * mirrored map are locked to them, with a line saying so.
+   */
+  function lockSettings(daily) {
+    const rows = [...startArea.querySelectorAll('[data-setting]')];
+    if (rows.length === 0) return;
+    rows.forEach((row) => {
+      row.classList.toggle('locked', daily);
+      row.querySelectorAll('[data-value]').forEach((b) => {
+        b.disabled = daily;
+        if (daily) b.classList.toggle('chosen', b.dataset.value === String(fairSettings(chosen.made)[row.dataset.setting]));
+      });
+    });
+    let note = startArea.querySelector('.daily-lock');
+    if (!note) {
+      note = document.createElement('div');
+      note.className = 'daily-lock';
+      note.textContent = '📅 Dagens bana: samma för alla – utan prylar och boost, normal fart, vanlig karta, standardåkare och inga motionärer.';
+      rows[0].before(note);
+    }
+    note.hidden = !daily;
+    if (!daily) startArea.dispatchEvent(new Event('settings-unlocked'));
   }
 
   /** Dagens bana in the preview: its map and course once they are made. */
@@ -324,6 +353,7 @@ async function showCourses(kind) {
     startArea.querySelectorAll('[data-start]').forEach((b) => { b.disabled = true; });
     const daily = isTopplistaCourse(id);
     startArea.querySelectorAll('[data-start=TRAILS]').forEach((b) => { b.hidden = daily; });
+    lockSettings(daily);
     topplistaBox.hidden = !daily;
     if (daily) showTopplista(id);
     Promise.all([baseCourseOf(id), loadCourse(id)]).then(([base, course]) => {
@@ -401,7 +431,8 @@ async function showCourses(kind) {
       <b>Anslut kontroller →</b><small>fri åkning, 1–${MAX_PADS} Xbox-kontroller</small></button>`;
     bindSettings(area, () => padSettings, (settings) => { padSettings = settings; });
     area.querySelector('[data-start]').addEventListener('click', () => {
-      if (chosen.made ?? chosen.courseId) playTogether(chosen.made ?? chosen.courseId, { ...padSettings });
+      const id = chosen.made ?? chosen.courseId;
+      if (id) playTogether(id, fairSettings(id, padSettings));
     });
   }
 
@@ -435,6 +466,8 @@ async function showCourses(kind) {
         showSettings();
       });
     }));
+    // After Dagens bana (which locks them, see lockSettings) the player's own choices are shown again.
+    area.addEventListener('settings-unlocked', showSettings);
     showSettings();
   }
 
@@ -444,7 +477,8 @@ async function showCourses(kind) {
         <b>${escapeHtml(roomChoice.buttonText)}</b><small>fri åkning, alla med samma fart</small></button>`;
     bindSettings(area, () => roomChoice.settings, (settings) => { roomChoice.settings = settings; });
     area.querySelector('[data-start]').addEventListener('click', () => {
-      if (chosen.made ?? chosen.courseId) roomChoice.onChosen?.(chosen.made ?? chosen.courseId, { ...roomChoice.settings });
+      const id = chosen.made ?? chosen.courseId;
+      if (id) roomChoice.onChosen?.(id, fairSettings(id, roomChoice.settings));
     });
   }
 
@@ -548,8 +582,16 @@ async function play(courseId, mode, ergBoost, back) {
     return;
   }
   show('');
-  // Dagens bana: the topplista's race, the same speed for all, the time saved at the finish.
-  const options = isTopplistaCourse(courseId) && mode === SkiingMode.FREE && ergBoost == null ? {
+  // Dagens bana: the topplista's race, the same speed for all, the time saved at the finish. It is always skied
+  // freely (as everywhere else), and never with a SkiErg.
+  if (isTopplistaCourse(courseId)) {
+    if (ergBoost != null) {
+      showProblem('Dagens bana går inte med SkiErg', new Error('Den körs på samma villkor för alla. Välj en annan bana.'), back);
+      return;
+    }
+    mode = SkiingMode.FREE;
+  }
+  const options = isTopplistaCourse(courseId) ? {
     competition: true,
     // The standard speed of the races against others (DEFAULT_SETTINGS).
     speedFactor: GAME_SPEEDS[DEFAULT_SETTINGS.speed].factor,
@@ -566,7 +608,8 @@ async function openAccount(onClose) {
 }
 
 /** Several players with game controllers: first they join, then the race in a split screen. */
-async function playTogether(courseId, settings = DEFAULT_SETTINGS) {
+async function playTogether(courseId, chosenSettings = DEFAULT_SETTINGS) {
+  const settings = fairSettings(courseId, chosenSettings);
   show('<main class="loading"><div>Läser in kartan …</div><div class="spinner"></div></main>');
   let course;
   try {

@@ -197,9 +197,11 @@ class Race {
     this.player = options.player ?? null;
     this.managed = !!options.managed;
     this.competition = !!options.competition;
+    // Dagens bana anywhere (see DAILY_SETTINGS): the same terms for everyone, also in races against others.
+    this.fair = this.competition || !!options.fair;
     this.distanceFactor = isSprint(course) ? SPRINT_SPEED : 1;
     this.color = options.color ?? TAIL;
-    this.profile = options.profile ?? STANDARD_PROFILE;
+    this.profile = this.fair ? STANDARD_PROFILE : options.profile ?? STANDARD_PROFILE;
     this.effects = new SpeedEffects();
     // Skiing freely, steering roughly along a trail follows it.
     this.trailAssist = mode === SkiingMode.FREE && course.graph?.edges.length
@@ -207,7 +209,7 @@ class Race {
     // Motionärer on the wide trails, to keep away from (trailBots.js); only against others (with game
     // controllers or on one's own device), skiing freely, where one can steer round them. Each race has its
     // own, all in the same places at the same time.
-    this.bots = mode === SkiingMode.FREE && this.managed && options.bots !== false && course.graph?.edges.length
+    this.bots = mode === SkiingMode.FREE && this.managed && !this.fair && options.bots !== false && course.graph?.edges.length
       ? new TrailBots(course, seedOf(course.id), options.botShare ?? 1) : null;
     this.botSeconds = 0;
     this.others = [];
@@ -621,17 +623,17 @@ class Race {
   }
 
   faster() {
-    if (this.competition) return;
+    if (this.fair) return;
     this.tempoIndex = Math.min(TEMPOS.length - 1, this.tempoIndex + 1);
   }
 
   slower() {
-    if (this.competition) return;
+    if (this.fair) return;
     this.tempoIndex = Math.max(0, this.tempoIndex - 1);
   }
 
   setEffort(percent) {
-    if (this.erg || this.competition) return;
+    if (this.erg || this.fair) return;
     this.effort = clamp(percent, this.touch ? TOUCH_MIN : 0, 100);
   }
 
@@ -791,7 +793,7 @@ class Race {
 
   tempo() {
     if (this.erg) return 1;
-    if (this.managed || this.competition) return TEMPOS[DEFAULT_TEMPO_INDEX];
+    if (this.managed || this.fair) return TEMPOS[DEFAULT_TEMPO_INDEX];
     if (this.touch) {
       // Evenly in steps: each 10 % up goes the same share faster, from 2× at 10 % to 16× at 100 %.
       const share = (this.effort - TOUCH_MIN) / (100 - TOUCH_MIN);
@@ -821,7 +823,7 @@ class Race {
     [dirX, dirY] = this.alongTrail(at, dirX, dirY);
     const grade = this.gradeAt(at, dirX, dirY);
     const racing = this.started && !this.waitingForStart && !this.finished;
-    if (pad.takeBoostPress() && racing && this.boostCharge >= 1) {
+    if (pad.takeBoostPress() && racing && this.boostCharge >= 1 && !this.fair) {
       this.boostCharge = 0;
       this.boostLeft = BOOST_SECONDS;
     }
@@ -1093,7 +1095,7 @@ class Race {
           'Spaken styr – längre ut går fortare  ·  nyp med två fingrar för att zooma']
         : ['Klicka på kartan dit du vill åka, eller tryck på en piltangent  ·  ta kontrollerna i ordning',
           'Styr: klicka på kartan eller piltangenterna / W A S D  ·  '
-            + (this.competition ? 'samma fart för alla' : 'Q / E fart  ·  + / − tempo') + '  ·  R börja om  ·  scrolla för zoom'];
+            + (this.fair ? 'samma fart för alla' : 'Q / E fart  ·  + / − tempo') + '  ·  R börja om  ·  scrolla för zoom'];
     }
   }
 
@@ -1713,7 +1715,7 @@ class Race {
       ['speed', `Fart: ${(this.finished ? 0 : this.skier.speedKmh).toFixed(1)} km/h`],
       ['ground', `Underlag: ${this.trail.name}`],
       ['slope', `Lutning: ${grade}`],
-      ['tempo', (this.touch && !this.erg) || this.competition ? null : `Tempo: ${this.tempo()}× verklig tid`],
+      ['tempo', (this.touch && !this.erg) || this.fair ? null : `Tempo: ${this.tempo()}× verklig tid`],
       ['source', this.erg ? (this.ergConnected() ? 'Fart från SkiErgen' : 'Ingen SkiErg – fart från drag') : this.course.speeds.source],
     ].filter(([, text]) => text !== null);
     const erg = this.ergText();
@@ -1724,12 +1726,12 @@ class Race {
       const ready = this.boostCharge >= 1;
       const boostText = boosting ? 'BOOST!' : ready ? 'Boost redo – tryck A' : `Boost laddas ${Math.floor(this.boostCharge * 100)} %`;
       extra = `<div class="effort"><b>Gas: ${gas} %</b><span> (RT gas, LT broms)</span>
-        <div class="bar"><div class="good gas"></div></div></div>
+        <div class="bar"><div class="good gas"></div></div></div>${this.fair ? '<div class="muted">Dagens bana: ingen boost</div>' : `
         <div class="effort boost-meter${boosting ? ' on' : ready ? ' ready' : ''}"><b>${boostText}</b>
-        <div class="bar"><div class="boost-fill"></div></div></div>`;
+        <div class="bar"><div class="boost-fill"></div></div></div>`}`;
     } else if (erg) {
       extra = `<div class="erg-lines"><b>${escapeHtml(erg[0])}</b><b>${escapeHtml(erg[1])}</b></div>`;
-    } else if (this.touch || this.managed || this.competition) {
+    } else if (this.touch || this.managed || this.fair) {
       // The Fart button at the bottom shows the percent already; against others it cannot be changed.
       extra = '';
     } else {
@@ -1743,7 +1745,8 @@ class Race {
     const bar = this.infoBox.querySelector('.bar div');
     if (this.player) {
       bar.style.width = Math.round(this.player.pad.throttle() * 100) + '%';
-      this.infoBox.querySelector('.boost-fill').style.width = (this.boostLeft > 0 ? 100 : this.boostCharge * 100) + '%';
+      const fill = this.infoBox.querySelector('.boost-fill');
+      if (fill) fill.style.width = (this.boostLeft > 0 ? 100 : this.boostCharge * 100) + '%';
     } else if (bar) bar.style.width = this.effort + '%';
 
     // Split times: a few rows around the current one on small screens.

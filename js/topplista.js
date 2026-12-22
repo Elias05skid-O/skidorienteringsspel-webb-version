@@ -2,6 +2,7 @@
 // supabase/schema.sql), spoken to with plain fetch: its sign-in (auth/v1) and its tables and functions (rest/v1).
 // Without a project, or before signing in, the topplista shows this device's own best time only, kept here.
 import { ONLINE } from './onlineConfig.js';
+import { DEFAULT_SETTINGS } from './online/protocol.js';
 
 const SESSION_KEY = 'skido.session';
 const LOCAL_KEY = 'skido.best.';
@@ -18,6 +19,18 @@ export function isOnline() {
 /** A course whose times go on the topplista: Dagens bana. */
 export function isTopplistaCourse(courseId) {
   return /^dagens-(sprint|medel|lang)-\d{4}-\d{2}-\d{2}$/.test(courseId ?? '');
+}
+
+/**
+ * Dagens bana is skied on exactly the same terms wherever it is played (alone, with Xbox controllers or in a
+ * room): fri åkning, the standard speed and tempo, no gadgets, boost or pushing, the map as it is, no skier with
+ * speeds of their own, no motionärer, and kraft and tempo that cannot be changed.
+ */
+export const DAILY_SETTINGS = Object.freeze({ ...DEFAULT_SETTINGS, gadgets: false, mirror: false, daily: true });
+
+/** The settings a race on a course is skied with: for Dagens bana always DAILY_SETTINGS, whatever was chosen. */
+export function fairSettings(courseId, settings = DEFAULT_SETTINGS) {
+  return isTopplistaCourse(courseId) ? { ...DAILY_SETTINGS } : { ...settings, daily: false };
 }
 
 // ---------------------------------------------------------------- the account

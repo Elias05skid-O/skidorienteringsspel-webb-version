@@ -28,7 +28,7 @@ Startskärmen visar alla sätt att spela direkt: *Spela själv*, *Xbox-kontrolle
 
 I banvalet öppnar *🎲 Slumpa bana* ett val. *En av banorna* är en riktig tävlingsbana på måfå. *En ny bana* är en bana som spelet lägger själv, med distans och karta på måfå.
 
-*📅 Dagens bana* är en bana om dagen, samma för alla. Den är en sprint, en medeldistans eller en långdistans, med 33 % chans för varje, vald från datumet (`dailyKind` i `js/dailyCourse.js`). Startskärmen visar vilken det är i dag.
+*📅 Dagens bana* är en bana om dagen, samma för alla. Den är en sprint, en medeldistans eller en långdistans, med 33 % chans för varje, vald från datumet (`dailyKind` i `js/dailyCourse.js`). Startskärmen visar vilken det är i dag. Den körs på exakt samma villkor överallt där den går att spela – själv, med Xbox-kontroller och i rum (`DAILY_SETTINGS` och `fairSettings` i `js/topplista.js`, `fair` i `js/race.js`): fri åkning, normal fart, tempo 4× och kraft som inte går att ändra, inga prylar, ingen boost och ingen knuff, vanlig karta (inte spegelvänd), standardåkaren (de valda åkarnas egna farter räknas inte) och inga motionärer. I banvalet låses valen av prylar, fart och karta när Dagens bana är vald. Med SkiErg går den inte, eftersom farten där kommer från ens egna drag.
 
 Under Internationella 2027 finns *Förberedelser Lillehammer VM*. Den har ingen egen bana: banvalet visar Sprint, Medeldistans och Långdistans, och varje klick lägger en ny bana på Lillehammers spårsystem runt Birkebeineren skistadion. Kartan och spåren kommer från arrangörens OCAD-fil (`mapOnly` i katalogen, se Mac-projektets `tools/ocad/README.md`).
 

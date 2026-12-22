@@ -160,12 +160,14 @@ export function startMultiplayer(app, course, players, onNewCourse, onQuit, sett
 
 /** The settings in words, as in the waiting room of a room. */
 function settingsText(settings) {
+  if (settings.daily) return 'Dagens bana – samma för alla: utan prylar och boost, normal fart';
   return [settings.gadgets ? 'Med prylar' : 'Utan prylar', `${gameSpeed(settings.speed).name} fart`,
     ...(settings.mirror ? ['Spegelvänd karta'] : [])].join(' · ');
 }
 
 /** The controller help, with the gadget buttons when playing with gadgets. */
 function helpFor(settings) {
+  if (settings.daily) return CONTROLLER_HELP.filter((line) => !line.startsWith('A:'));
   return settings.gadgets ? [...CONTROLLER_HELP.slice(0, -1), ...GADGET_HELP, CONTROLLER_HELP.at(-1)] : CONTROLLER_HELP;
 }
 
@@ -215,6 +217,8 @@ class MultiplayerRace {
     this.races = players.map((p, i) => startPlayerRace(parts[i], course,
       { name: `Spelare ${p.number}`, color: p.color, padName: p.padName, pad: this.pads[i] },
       { speedFactor: gameSpeed(settings.speed).factor,
+        // Dagens bana: the same terms as everywhere (no boost, no motionärer).
+        fair: Boolean(settings.daily),
         // The parts of the screen are small: fewer motionärer, drawn smaller.
         botShare: 0.4,
         botScale: 0.5,

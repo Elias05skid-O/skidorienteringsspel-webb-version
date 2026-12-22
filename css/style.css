@@ -746,3 +746,8 @@ h1, h2, h3 { margin: 0; }
 .invite-state { flex: 1; text-align: right; }
 .invite-state.accepted { color: #1d8a3a; }
 .invite-state.declined { color: #b3261e; }
+
+/* Dagens bana: valen av prylar, fart och karta är låsta, samma för alla. */
+.daily-lock { flex-basis: 100%; padding: 8px 12px; border-radius: 10px; background: #fff7d6; color: var(--title);
+  font-size: 14px; }
+.gadget-choice.locked { opacity: 0.55; }

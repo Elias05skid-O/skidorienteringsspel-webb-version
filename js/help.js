@@ -49,7 +49,9 @@ const TOPICS = [
       <p><b>🎿 Spela själv</b> – välj en tävling, klass och bana. <i>Fri åkning</i>: du genar där du vill.
       <i>Följ spåren</i>: du väljer bara väg i korsningarna (← →, ↑ rakt fram, ↓ vänd) och spelet åker åt dig.</p>
       <p><b>📅 Dagens bana</b> – en ny bana varje dag som spelet lägger på en av kartorna, samma för alla:
-      en sprint, en medeldistans eller en långdistans, lika stor chans för varje. Den körs i Fri åkning med samma fart för alla (som i flerspelarläget), och
+      en sprint, en medeldistans eller en långdistans, lika stor chans för varje. Den är exakt likadan överallt,
+      själv, med Xbox-kontroller och i rum: normal fart, inga prylar, ingen boost, ingen spegelvänd karta,
+      standardåkaren och inga motionärer. Den körs i Fri åkning med samma fart för alla (som i flerspelarläget), och
       tiden hamnar på <b>🏆 topplistan</b>. Där syns alla som kört banan, snabbast först, och dina vänner
       märks med ★. Med <b>▶ Kolla om</b> ser du allas snabbaste åkningar samtidigt på kartan.</p>
       <p><b>👤 Konto</b> – uppe till höger på startskärmen. Välj ett namn och ett lösenord (ingen e-post).

@@ -12,7 +12,7 @@ import { escapeHtml } from '../format.js';
 import { cssColor } from '../playerColors.js';
 import { gameSpeed } from '../gameSpeed.js';
 import { mirrorCourse } from '../mirror.js';
-import { currentPlayer, friends, sendInvite, inviteAnswers, isOnline } from '../topplista.js';
+import { currentPlayer, friends, sendInvite, inviteAnswers, isOnline, fairSettings } from '../topplista.js';
 
 /** How often the answers to the invites sent are looked at while the list is open, in milliseconds. */
 const INVITE_LOOK_MS = 4000;
@@ -32,6 +32,7 @@ function startName() {
 
 /** What the leader chose, in a few words, such as "Med prylar · Snabb fart · Spegelvänd karta". */
 function settingsText(settings) {
+  if (settings.daily) return 'Dagens bana – samma för alla: utan prylar och boost, normal fart, vanlig karta, inga motionärer';
   return [settings.gadgets ? 'Med prylar och boost' : 'Utan prylar', `${gameSpeed(settings.speed).name} fart`,
     ...(settings.mirror ? ['Spegelvänd karta'] : [])].join(' · ');
 }
@@ -146,7 +147,9 @@ function showRoom(app, nav, room, firstCourse) {
   const ownNumber = room.self?.name ?? numberName();
   let nameTimer = null;
   /** The map as the race is skied on it: mirrored if the leader chose that. */
-  const raceCourse = (course) => (room.settings.mirror ? mirrorCourse(course) : course);
+  // The settings the race is skied with: on Dagens bana always the same for everyone, whatever was sent.
+  const settings = () => fairSettings(room.courseId, room.settings);
+  const raceCourse = (course) => (settings().mirror ? mirrorCourse(course) : course);
 
   const end = () => {
     active = false;
@@ -253,7 +256,7 @@ function showRoom(app, nav, room, firstCourse) {
           </div>
           <div class="room-course">${choosingCourse ? '<span class="muted">Ledaren väljer en ny bana …</span>'
     : `<span class="muted">Bana:</span> ${escapeHtml(room.courseName)}`}</div>
-          <div class="muted room-settings">${escapeHtml(settingsText(room.settings))}</div>
+          <div class="muted room-settings">${escapeHtml(settingsText(settings()))}</div>
           <ul class="room-players"></ul>
           <div class="muted room-status"></div>
           <button class="btn huge choice" data-action="choose">Välj spelare<small>ditt namn och vem du åker som</small></button>
@@ -371,7 +374,7 @@ function showRoom(app, nav, room, firstCourse) {
     } catch (e) {
       return;
     }
-    const gadgets = room.settings.gadgets;
+    const gadgets = settings().gadgets;
     room.start({
       gadgetControls: gadgets ? chooseGadgetControls(course.layout.controls.length) : [],
       spares: gadgets ? chooseSpares(raceCourse(course)) : [],

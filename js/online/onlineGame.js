@@ -15,6 +15,7 @@ import { spareAt } from './spares.js';
 import { TrailType } from '../course.js';
 import { displayName } from '../skiers.js';
 import { escapeHtml } from '../format.js';
+import { fairSettings } from '../topplista.js';
 import { gameSpeed } from '../gameSpeed.js';
 import { BOT_RULES } from '../trailBots.js';
 
@@ -45,7 +46,9 @@ class OnlineGame {
     this.room = room;
     this.actions = actions;
     this.controlCount = course.layout.controls.length;
-    this.gadgets = room.settings.gadgets;
+    // On Dagens bana the same terms for everyone, whatever the room's settings say (see DAILY_SETTINGS).
+    this.settings = fairSettings(room.courseId, room.settings);
+    this.gadgets = this.settings.gadgets;
     this.gadgetControls = new Set(this.gadgets ? info.gadgetControls : []);
     this.spares = this.gadgets ? info.spares ?? [] : [];
     this.marks = new Marks(course.metersPerPixel);
@@ -114,7 +117,8 @@ class OnlineGame {
       onPunch: (index) => this.punched(index),
       highlightControls: this.gadgetControls,
       spares: this.spares,
-      speedFactor: gameSpeed(room.settings.speed).factor,
+      speedFactor: gameSpeed(this.settings.speed).factor,
+      fair: this.settings.daily,
       trailOverride: (at, trail) => this.trailAt(at, trail),
     });
     this.race.waitAtStart();
