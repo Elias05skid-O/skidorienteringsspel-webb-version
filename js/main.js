@@ -96,8 +96,14 @@ async function showRemote(options = {}) {
   show('');
   showRemoteStart(app, {
     back: showStart,
-    chooseCourse: (onChosen, { onBack, buttonText }) => {
+    chooseCourse: (onChosen, { onBack, buttonText, currentId = null, settings = null }) => {
       Object.assign(roomChoice, { onChosen, onBack, buttonText });
+      // Changing the course of a room: the list opens at the room's course and settings, to change from there.
+      if (currentId) chosen.pendingId = currentId;
+      if (settings) {
+        const { gadgets, speed, mirror } = settings;
+        roomChoice.settings = { gadgets, speed, mirror };
+      }
       showCourses('room');
     },
     loadCourse,
@@ -183,6 +189,17 @@ async function showCourses(kind) {
   const allCourses = categories.flatMap((category) => category.years.flatMap((year) => year.events.flatMap((event) =>
     event.classes.flatMap((cls) => cls.courses.filter((course) => !course.mapOnly)
       .map((course) => ({ category, year, event, cls, course }))))));
+  // A course to open the lists at (see chooseCourse in showRemote): a made one, or found in the lists.
+  if (chosen.pendingId) {
+    const id = chosen.pendingId;
+    chosen.pendingId = null;
+    if (/^(dagens|slump)-/.test(id)) chosen.made = id;
+    else {
+      const found = allCourses.find((c) => c.course.id === id);
+      if (found) Object.assign(chosen, { category: found.category.key, year: found.year.year, event: found.event.title,
+        className: found.cls.name, courseId: id, made: null });
+    }
+  }
   const choose = (pick) => {
     if (!pick) return;
     Object.assign(chosen, { category: pick.category.key, year: pick.year.year, event: pick.event.title,

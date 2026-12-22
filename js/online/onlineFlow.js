@@ -140,6 +140,8 @@ function showRoom(app, nav, room, firstCourse) {
   let view = 'room';
   let coursePromise = firstCourse;
   let choosingCourse = false;
+  /** The course the waiting room shows, to tell the others when the leader changed it. */
+  let shownCourseId = room.courseId;
   let stopGame = null;
   const unlisten = [];
   const link = `${location.origin}${location.pathname}?rum=${room.code}`;
@@ -187,10 +189,12 @@ function showRoom(app, nav, room, firstCourse) {
   // The others: the leader ended the race and is choosing a course; then the course is chosen.
   unlisten.push(room.on('newGame', () => {
     if (!active || room.isHost) return;
+    const racing = view === 'race';
     stopGame?.();
     stopGame = null;
     choosingCourse = true;
-    showRoomView();
+    // From a race everyone comes back to the waiting room; one choosing a name or skier is left to do so.
+    if (racing || view === 'room') showRoomView();
   }));
   unlisten.push(room.on('course', () => {
     if (!active || room.isHost) return;
@@ -219,6 +223,15 @@ function showRoom(app, nav, room, firstCourse) {
   /** The leader's Nytt spel: everyone back to the waiting room, the leader to the course list. */
   function newGame() {
     stopGame = null;
+    chooseCourse();
+  }
+
+  /**
+   * The leader chooses another course (and speed, gadgets and map) without leaving the room: after a race
+   * (Nytt spel) or from the waiting room (Byt bana). The others wait in the room meanwhile, with a line saying
+   * so; going back without choosing keeps the course there was, and lets them go on.
+   */
+  function chooseCourse() {
     room.newGame();
     view = 'courses';
     // The course list is shown by the page around: going there must not leave the room.
@@ -231,20 +244,28 @@ function showRoom(app, nav, room, firstCourse) {
         coursePromise = Promise.resolve(course);
         room.setCourse({ id: courseId, name: course.name }, settings);
       } catch (e) {
-        // The course could not be loaded: keep the one before.
+        // The course could not be loaded: keep the one before, and let the others go on with it.
+        room.setCourse({ id: room.courseId, name: room.courseName }, room.settings);
       }
       if (active) showRoomView();
     }, {
       onBack: () => {
         leaveOnStop();
+        // Nothing new chosen: the same course again, so the others no longer wait for one.
+        room.setCourse({ id: room.courseId, name: room.courseName }, room.settings);
         showRoomView();
       },
       buttonText: 'Välj banan →',
+      currentId: room.courseId,
+      settings: room.settings,
     });
   }
 
   function showRoomView() {
     view = 'room';
+    // The others see when the leader has changed the course since they last saw the room.
+    const changed = !room.isHost && !choosingCourse && room.courseId !== shownCourseId;
+    if (!choosingCourse) shownCourseId = room.courseId;
     app.innerHTML = `
       <main class="start">
         <div class="start-inner remote">
@@ -254,14 +275,15 @@ function showRoom(app, nav, room, firstCourse) {
             <button class="btn primary" data-action="invite">👥 Bjud in vänner</button>
             <button class="btn share" data-action="share">Dela länk till rummet</button>
           </div>
-          <div class="room-course">${choosingCourse ? '<span class="muted">Ledaren väljer en ny bana …</span>'
-    : `<span class="muted">Bana:</span> ${escapeHtml(room.courseName)}`}</div>
+          <div class="room-course${changed ? ' changed' : ''}">${choosingCourse ? '<span class="muted">Ledaren väljer en ny bana …</span>'
+    : `${changed ? '<b>Ny bana!</b> ' : '<span class="muted">Bana:</span> '}${escapeHtml(room.courseName)}`}</div>
           <div class="muted room-settings">${escapeHtml(settingsText(settings()))}</div>
           <ul class="room-players"></ul>
           <div class="muted room-status"></div>
           <button class="btn huge choice" data-action="choose">Välj spelare<small>ditt namn och vem du åker som</small></button>
           <button class="btn" data-action="gadgets">Prylar – vad de gör</button>
-          ${room.isHost ? '<button class="btn primary huge" data-action="start">Starta loppet</button>' : ''}
+          ${room.isHost ? `<button class="btn huge choice" data-action="course">🔁 Byt bana<small>en annan bana, fart eller prylar – alla stannar kvar</small></button>
+            <button class="btn primary huge" data-action="start">Starta loppet</button>` : ''}
           <button class="btn back-button" data-action="leave">Lämna rummet</button>
         </div>
       </main>`;
@@ -269,6 +291,7 @@ function showRoom(app, nav, room, firstCourse) {
     app.querySelector('[data-action=leave]').addEventListener('click', leave);
     app.querySelector('[data-action=choose]').addEventListener('click', showSkierView);
     app.querySelector('[data-action=start]')?.addEventListener('click', startRace);
+    app.querySelector('[data-action=course]')?.addEventListener('click', chooseCourse);
     app.querySelector('[data-action=gadgets]').addEventListener('click', showGadgetView);
     app.querySelector('[data-action=share]').addEventListener('click', () => share(app.querySelector('[data-action=share]')));
     app.querySelector('[data-action=invite]').addEventListener('click', showInviteView);

@@ -751,3 +751,7 @@ h1, h2, h3 { margin: 0; }
 .daily-lock { flex-basis: 100%; padding: 8px 12px; border-radius: 10px; background: #fff7d6; color: var(--title);
   font-size: 14px; }
 .gadget-choice.locked { opacity: 0.55; }
+
+/* Rummet: ledaren bytte bana. */
+.room-course.changed { animation: course-flash 1.6s ease-out; border-radius: 10px; padding: 2px 8px; }
+@keyframes course-flash { from { background: #fff1a8; } to { background: transparent; } }
