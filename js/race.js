@@ -56,23 +56,37 @@ const ARRIVED_PIXELS = 1.5;
 const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 4;
 const FOLLOW_ZOOM = 1.5;
-/** The skier and the next control fill at most this share of the screen's width and height … */
+/** The skier and the next control fill at most this share of the free part of the screen's width and height … */
 const FRAME_WIDTH = 0.8;
-const FRAME_HEIGHT = 0.55;
-/** The frame sits this share of the screen's height above the middle: the bottom has the buttons and the help. */
-const FRAME_LIFT = 0.07;
+const FRAME_HEIGHT = 0.7;
 /** … with this much room round them, in control radiuses … */
 const FRAME_PAD = 2.5;
 /** … and never closer in than this many control radiuses across, so there is always some map round them. */
 const FRAME_MIN = 12;
-const FREE_SHARE_X = 0.38;
-const FREE_SHARE_Y = 0.36;
-const READ_AHEAD_SHARE = 0.35;
-const READ_AHEAD_WIDTH = 0.7;
-const READ_AHEAD_HEIGHT = 0.7;
-/** How quickly the camera follows: moving and turning, and zooming (the player's own zoom is at once). */
+/**
+ * The skier is always this far in from the edges of the free part of the screen (the part no box covers: the
+ * clock, the splits, the help and the buttons), as a share of its width and height, and at least EDGE_MIN pixels.
+ */
+const EDGE_SHARE = 0.12;
+const EDGE_MIN = 36;
+/** Room kept round the boxes on the map, in pixels. */
+const BOX_GAP = 8;
+/** How often the boxes on the map are measured again, in seconds. */
+const BOX_MEASURE_SECONDS = 0.5;
+/**
+ * Reading in to the next leg: when the skier is this share of the leg from the control (at least READ_AHEAD_MIN
+ * meters, at most READ_AHEAD_MOST of the leg), the camera starts to bring the next control in too …
+ */
+const READ_AHEAD_SHARE = 0.45;
+const READ_AHEAD_MIN = 150;
+const READ_AHEAD_MOST = 0.7;
+/** … framing the skier, this control and the next one in this share of the free part of the screen. */
+const READ_AHEAD_WIDTH = 0.85;
+const READ_AHEAD_HEIGHT = 0.85;
+/** How quickly the camera follows: moving, zooming, and turning to a new leg (the player's own zoom is at once). */
 const CAMERA_SECONDS = 0.25;
-const ZOOM_SECONDS = 0.15;
+const ZOOM_SECONDS = 0.3;
+const TURN_SECONDS = 0.7;
 const TOAST_SECONDS = 3;
 
 const TAIL = [225, 30, 45];
@@ -1201,8 +1215,10 @@ class Race {
       const zoomStep = 1 - Math.exp(-seconds / ZOOM_SECONDS);
       this.cameraX += (target[0] - this.cameraX) * step;
       this.cameraY += (target[1] - this.cameraY) * step;
+      // A game controller turns the map itself, at once; a new leg turns it slowly, so the player keeps track.
+      const turnStep = this.player ? step : 1 - Math.exp(-seconds / TURN_SECONDS);
       const turn = target[2] - this.cameraTurn;
-      this.cameraTurn += Math.atan2(Math.sin(turn), Math.cos(turn)) * step;
+      this.cameraTurn += Math.atan2(Math.sin(turn), Math.cos(turn)) * turnStep;
       this.cameraZoom += (target[3] - this.cameraZoom) * zoomStep;
     }
     this.shownUserZoom = this.userZoom;
@@ -1210,17 +1226,70 @@ class Race {
   }
 
   /**
-   * Turned so the leg points up, and framing the skier and the next control: zooming in slowly as the skier
-   * gets near the control, so what is skied already goes off the screen but the control is always on it.
-   * Near the control the one after comes in too. As in RaceView.java.
+   * The parts of the map that boxes cover (the clock, the splits, the help, the buttons), in pixels on the map,
+   * measured again now and then; and the largest free rectangle between them, where the camera frames the skier
+   * and the controls.
+   */
+  freeArea() {
+    const t = now();
+    if (this.free && t - this.freeMeasured < BOX_MEASURE_SECONDS && this.free.W === this.width
+      && this.free.H === this.height) return this.free;
+    const W = this.width;
+    const H = this.height;
+    const origin = this.mapBox.getBoundingClientRect();
+    const boxes = [];
+    const elements = [this.infoBox, this.splitsBox, this.helpBox,
+      ...this.mapBox.querySelectorAll('.touch-controls > *, .fullscreen-button, .corner-button, .zones:not(.hidden) .zone-hint')];
+    for (const element of elements) {
+      if (!element || element.classList.contains('hidden') || element.hidden) continue;
+      const r = element.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue;
+      // A box over nearly the whole map (such as a menu) is not a box to keep out of.
+      if (r.width > W * 0.9 && r.height > H * 0.6) continue;
+      boxes.push({ left: r.left - origin.left - BOX_GAP, top: r.top - origin.top - BOX_GAP,
+        right: r.right - origin.left + BOX_GAP, bottom: r.bottom - origin.top + BOX_GAP });
+    }
+    // The largest rectangle with sides at the screen's edges or the boxes' edges that no box covers.
+    const lefts = [0, ...boxes.map((b) => b.right)].filter((v) => v >= 0 && v < W);
+    const rights = [W, ...boxes.map((b) => b.left)].filter((v) => v > 0 && v <= W);
+    const tops = [0, ...boxes.map((b) => b.bottom)].filter((v) => v >= 0 && v < H);
+    const bottoms = [H, ...boxes.map((b) => b.top)].filter((v) => v > 0 && v <= H);
+    let best = { left: 0, top: 0, right: W, bottom: H, area: -1 };
+    for (const left of lefts) {
+      for (const right of rights) {
+        if (right - left < W * 0.3) continue;
+        for (const top of tops) {
+          for (const bottom of bottoms) {
+            if (bottom - top < H * 0.3) continue;
+            // A wide and high area counts for more than a thin one, as legs go every way.
+            const area = (right - left) * (bottom - top) * Math.min(1, (right - left) / (bottom - top) * 2, (bottom - top) / (right - left) * 2);
+            if (area <= best.area) continue;
+            if (boxes.some((b) => b.left < right && b.right > left && b.top < bottom && b.bottom > top)) continue;
+            best = { left, top, right, bottom, area };
+          }
+        }
+      }
+    }
+    if (best.area < 0) best = { left: 0, top: 0, right: W, bottom: H };
+    this.free = { ...best, width: best.right - best.left, height: best.bottom - best.top,
+      middleX: (best.left + best.right) / 2, middleY: (best.top + best.bottom) / 2, W, H };
+    this.freeMeasured = t;
+    return this.free;
+  }
+
+  /**
+   * Turned so the leg points up, and framing the skier and the next control in the free part of the screen
+   * (freeArea): zooming in slowly as the skier gets near the control, so what is skied already goes off the
+   * screen but the control is always on it. Well before the control the next one comes in too, so the player can
+   * read in to the next leg in time. The skier is never under a box or out at the edge, and the camera keeps to
+   * the map.
    */
   cameraTarget() {
     // Watching someone else: the camera follows them, as turned and zoomed as it is.
     if (this.watched) return [this.watched.x, this.watched.y, this.cameraTurn, this.cameraZoom];
     const skier = this.skier.position;
     const { controls, finish, controlRadius } = this.layout;
-    const W = this.width;
-    const H = this.height;
+    const free = this.freeArea();
     const leg = Math.min(this.progress.punchTimes.length, controls.length);
     const from = leg === 0 ? this.layout.start : controls[leg - 1];
     const to = leg < controls.length ? controls[leg] : finish;
@@ -1229,62 +1298,72 @@ class Race {
     const turn = this.player ? this.userTurn : Math.atan2(to.x - from.x, from.y - to.y);
     const cos = Math.cos(turn);
     const sin = Math.sin(turn);
-    // The box round the skier and the control, on the turned screen.
+    // On the turned screen: to the right, and down.
     const toRight = (p) => p.x * cos + p.y * sin;
     const toDown = (p) => -p.x * sin + p.y * cos;
-    const framePad = controlRadius * FRAME_PAD;
-    const frameMin = controlRadius * FRAME_MIN;
-    const frameWidth = Math.max(Math.abs(toRight(skier) - toRight(to)) + 2 * framePad, frameMin);
-    const frameHeight = Math.max(Math.abs(toDown(skier) - toDown(to)) + 2 * framePad, frameMin);
-    let zoom = clamp(Math.min(W * FRAME_WIDTH / frameWidth, H * FRAME_HEIGHT / frameHeight) * this.userZoom,
-      MIN_ZOOM, MAX_ZOOM);
-    let x = (skier.x + to.x) / 2;
-    let y = (skier.y + to.y) / 2;
+    const fromScreen = (right, down) => ({ x: right * cos - down * sin, y: right * sin + down * cos });
+    /** The zoom and middle that frame some points in a share of the free part of the screen. */
+    const frame = (points, pad, shareW, shareH) => {
+      const rs = points.map(toRight);
+      const ds = points.map(toDown);
+      const width = Math.max(Math.max(...rs) - Math.min(...rs) + 2 * pad, controlRadius * FRAME_MIN);
+      const height = Math.max(Math.max(...ds) - Math.min(...ds) + 2 * pad, controlRadius * FRAME_MIN);
+      return { zoom: Math.min(free.width * shareW / width, free.height * shareH / height),
+        right: (Math.max(...rs) + Math.min(...rs)) / 2, down: (Math.max(...ds) + Math.min(...ds)) / 2 };
+    };
+    const now1 = frame([skier, to], controlRadius * FRAME_PAD, FRAME_WIDTH, FRAME_HEIGHT);
+    let zoom = clamp(now1.zoom * this.userZoom, MIN_ZOOM, MAX_ZOOM);
+    let right = now1.right;
+    let down = now1.down;
 
+    // Reading in: nearing the control, the next one comes in, slowly, so the next leg can be read in time.
     const after = leg < controls.length - 1 ? controls[leg + 1] : leg === controls.length - 1 ? finish : null;
-    const readAhead = Math.max(length * READ_AHEAD_SHARE, controlRadius * 4);
-    const blend = after === null ? 0 : 1 - Math.min(1, distance(skier, to) / readAhead);
+    const meters = this.course.metersPerPixel || 1;
+    const readAhead = clamp(length * READ_AHEAD_SHARE, READ_AHEAD_MIN / meters, length * READ_AHEAD_MOST);
+    const blend = after === null ? 0 : 1 - Math.min(1, Math.max(0, distance(skier, to) - controlRadius) / readAhead);
     if (blend > 0) {
-      let minRight = Infinity;
-      let maxRight = -Infinity;
-      let minDown = Infinity;
-      let maxDown = -Infinity;
-      for (const p of [skier, to, after]) {
-        const r = p.x * cos + p.y * sin;
-        const d = -p.x * sin + p.y * cos;
-        minRight = Math.min(minRight, r);
-        maxRight = Math.max(maxRight, r);
-        minDown = Math.min(minDown, d);
-        maxDown = Math.max(maxDown, d);
-      }
-      const pad = controlRadius * 3;
-      const boxWidth = maxRight - minRight + 2 * pad;
-      const boxHeight = maxDown - minDown + 2 * pad;
-      let boxZoom = Math.min(W * READ_AHEAD_WIDTH / boxWidth, H * READ_AHEAD_HEIGHT / boxHeight);
-      boxZoom = Math.max(MIN_ZOOM, Math.min(zoom, boxZoom * this.userZoom));
-      const middleRight = (minRight + maxRight) / 2;
-      const middleDown = (minDown + maxDown) / 2;
-      const boxX = middleRight * cos - middleDown * sin;
-      const boxY = middleRight * sin + middleDown * cos;
+      const ahead = frame([skier, to, after], controlRadius * 3, READ_AHEAD_WIDTH, READ_AHEAD_HEIGHT);
+      const aheadZoom = clamp(Math.min(zoom, ahead.zoom * this.userZoom), MIN_ZOOM, MAX_ZOOM);
       const eased = blend * blend * (3 - 2 * blend);
-      x += (boxX - x) * eased;
-      y += (boxY - y) * eased;
-      zoom += (boxZoom - zoom) * eased;
+      right += (ahead.right - right) * eased;
+      down += (ahead.down - down) * eased;
+      zoom += (aheadZoom - zoom) * eased;
     }
 
-    x -= sin * H * FRAME_LIFT / zoom;
-    y += cos * H * FRAME_LIFT / zoom;
-    const dx = skier.x - x;
-    const dy = skier.y - y;
-    const right = dx * cos + dy * sin;
-    const down = -dx * sin + dy * cos;
-    const freeRight = W * FREE_SHARE_X / zoom;
-    const freeDown = H * FREE_SHARE_Y / zoom;
-    const moveRight = right - clamp(right, -freeRight, freeRight);
-    const moveDown = down - clamp(down, -freeDown, freeDown);
-    x += moveRight * cos - moveDown * sin;
-    y += moveRight * sin + moveDown * cos;
-    return [x, y, turn, zoom];
+    // The middle of what is framed goes to the middle of the free part of the screen, not of the whole screen.
+    right -= (free.middleX - free.W / 2) / zoom;
+    down -= (free.middleY - free.H / 2) / zoom;
+
+    // Keep to the map: the middle of the free part does not go past the map's edge where the map is larger
+    // than what is shown (on the turned screen, roughly).
+    const mapCorners = [{ x: 0, y: 0 }, { x: this.course.width, y: 0 }, { x: 0, y: this.course.height },
+      { x: this.course.width, y: this.course.height }];
+    const mapRight = mapCorners.map(toRight);
+    const mapDown = mapCorners.map(toDown);
+    const middleRight = right + (free.middleX - free.W / 2) / zoom;
+    const middleDown = down + (free.middleY - free.H / 2) / zoom;
+    const keepRight = (Math.max(...mapRight) - Math.min(...mapRight) - free.width / zoom) / 2;
+    const keepDown = (Math.max(...mapDown) - Math.min(...mapDown) - free.height / zoom) / 2;
+    const centerRight = (Math.max(...mapRight) + Math.min(...mapRight)) / 2;
+    const centerDown = (Math.max(...mapDown) + Math.min(...mapDown)) / 2;
+    if (keepRight > 0) right += clamp(middleRight, centerRight - keepRight, centerRight + keepRight) - middleRight;
+    else right += centerRight - middleRight;
+    if (keepDown > 0) down += clamp(middleDown, centerDown - keepDown, centerDown + keepDown) - middleDown;
+    else down += centerDown - middleDown;
+
+    // The skier always in the free part of the screen, a bit in from its edges: never under a box.
+    const edgeX = Math.max(EDGE_MIN, free.width * EDGE_SHARE);
+    const edgeY = Math.max(EDGE_MIN, free.height * EDGE_SHARE);
+    const screenX = free.W / 2 + (toRight(skier) - right) * zoom;
+    const screenY = free.H / 2 + (toDown(skier) - down) * zoom;
+    const lowX = free.left + Math.min(edgeX, free.width / 2);
+    const highX = free.right - Math.min(edgeX, free.width / 2);
+    const lowY = free.top + Math.min(edgeY, free.height / 2);
+    const highY = free.bottom - Math.min(edgeY, free.height / 2);
+    right += (screenX - clamp(screenX, lowX, highX)) / zoom;
+    down += (screenY - clamp(screenY, lowY, highY)) / zoom;
+    const middle = fromScreen(right, down);
+    return [middle.x, middle.y, turn, zoom];
   }
 
   drawMarks(g) {

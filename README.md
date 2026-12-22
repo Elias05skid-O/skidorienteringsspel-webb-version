@@ -62,6 +62,8 @@ Spelet provar 60 banor och behåller den bästa. Det här räknas som bra:
 
 Id:t räcker för att alla i ett rum ska få samma bana: `dagens-sprint-ÅÅÅÅ-MM-DD`, `slump-medel-<tal>` eller `slump-lang-<tal>@<kartans id>` (en ny bana på en viss karta, som Lillehammer).
 
+**Kameran** (`cameraTarget` i `js/race.js`) vrider kartan så att sträckan pekar uppåt och ramar in åkaren och nästa kontroll i den del av skärmen som inga rutor täcker (tiden, sträcktiderna, hjälpraden och knapparna mäts var halva sekund). Åkaren hålls alltid en bit in från kanterna av den ytan, så hen hamnar aldrig under en ruta eller utanför skärmen, och kameran håller sig till kartan. När 45 % av sträckan är kvar (minst 150 m) börjar kameran ta med kontrollen efter, så att man hinner läsa in sig på nästa sträcka. Efter stämplingen vrids kartan lugnt till den nya sträckan.
+
 **Spårhjälp** (alla lägen där man genar: fri åkning, Xbox-läget och på håll): står man på ett spår och styr ungefär åt spårets håll (inom 40°) följer man spåret – och fortsätter följa det så länge man styr inom 60° från det –, även i kurvor och åt det håll spaken pekar i korsningar. Styr man tydligt åt ett annat håll lämnar man spåret. Klickar man på kartan går man rakt dit. Se `js/trailAssist.js`.
 
 ## Flerspelarläge
