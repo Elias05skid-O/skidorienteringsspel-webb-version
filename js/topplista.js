@@ -345,6 +345,36 @@ export async function dailyWins() {
   return new Map(rows.map((r) => [r.user_id, { username: r.username, wins: r.wins }]));
 }
 
+/**
+ * Everyone's trophies: Map of user id → { username, wins, leads }. wins: 🏆, the Dagens banor won (the fastest
+ * when the day was over). leads: 🥇, the real courses where they have the fastest time (Tävla), as
+ * [{ courseId, seconds }]. Most 🏆 first, then most 🥇. Empty without a server; a part the server cannot give
+ * yet (its SQL not run) is left out.
+ */
+export async function trophies() {
+  if (!isOnline()) return new Map();
+  const [wins, leaders] = await Promise.all([rpc('daily_wins', {}, false).catch(() => []),
+    rpc('course_leaders', {}, false).catch(() => [])]);
+  const all = new Map();
+  const of = (id, username) => {
+    if (!all.has(id)) all.set(id, { username, wins: 0, leads: [] });
+    return all.get(id);
+  };
+  for (const r of wins) of(r.user_id, r.username).wins = r.wins;
+  for (const r of leaders) of(r.user_id, r.username).leads.push({ courseId: r.course_id, seconds: r.seconds });
+  return new Map([...all].sort(([, a], [, b]) => b.wins - a.wins || b.leads.length - a.leads.length
+    || a.username.localeCompare(b.username, 'sv')));
+}
+
+/** 🏆 and 🥇 after a name, as HTML (see trophies); empty with none. */
+export function trophiesHtml(t) {
+  if (!t) return '';
+  const parts = [];
+  if (t.wins) parts.push(`<span title="Vunna dagens banor">🏆${t.wins}</span>`);
+  if (t.leads.length) parts.push(`<span title="Banor där hen har snabbaste tiden">🥇${t.leads.length}</span>`);
+  return parts.length ? ` <span class="trophies">${parts.join(' ')}</span>` : '';
+}
+
 /** The way someone skied their best on a course (see Race.recordRoute), as [{ x, y }], or null. */
 export async function routeOf(courseId, userId) {
   if (userId === 'me' || !isOnline()) return unpackRoute(localBest(courseId)?.route);

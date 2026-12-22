@@ -285,3 +285,16 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.daily_wins() from public;
 grant execute on function public.daily_wins() to anon, authenticated;
+
+-- 🥇 Banrekord: who has the fastest time on each real course (Tävla), if two the same the one who skied it first.
+-- Each course one leads is a 🥇, shown on the topplistor and in the profile.
+create or replace function public.course_leaders()
+returns table (course_id text, user_id uuid, username text, seconds real)
+language sql stable security definer set search_path = public as $$
+  select distinct on (b.course_id) b.course_id, b.user_id, p.username, b.seconds
+  from public.best_runs b join public.profiles p on p.id = b.user_id
+  where b.course_id !~ '^(dagens|slump)-'
+  order by b.course_id, b.seconds, b.created_at;
+$$;
+revoke all on function public.course_leaders() from public;
+grant execute on function public.course_leaders() to anon, authenticated;

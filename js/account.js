@@ -1,7 +1,8 @@
 // 👤 Konto: sign in, make an account, and friends. In a box over the screen, as Så spelar du (help.js).
 import { escapeHtml } from './format.js';
 import { isOnline, currentPlayer, signIn, signUp, signOut, friends, askFriend, acceptFriend, removeFriend,
-  MIN_PASSWORD, cleanName, nameProblem, isNameFree, lastName } from './topplista.js';
+  MIN_PASSWORD, cleanName, nameProblem, isNameFree, lastName, trophies, trophiesHtml } from './topplista.js';
+import { loadCatalog } from './course.js';
 
 /** How long after the last key the name is checked, in ms. */
 const NAME_CHECK_DELAY = 350;
@@ -203,6 +204,8 @@ export function showAccount(onClose = null, start = null) {
         <div class="me-name"><b>${escapeHtml(me.username)}</b><small class="muted">inloggad</small></div>
         <button class="btn small-button" data-action="sign-out">Logga ut</button>
       </div>
+      <h4>Mina pokaler</h4>
+      <div class="my-trophies"><p class="muted">Hämtar …</p></div>
       <h4>Vänner</h4>
       <form class="friend-form">
         <input name="friend" placeholder="Skriv en väns namn" maxlength="20" autocomplete="off" autocapitalize="off"
@@ -239,14 +242,37 @@ export function showAccount(onClose = null, start = null) {
       }
     });
     loadFriends();
+    loadTrophies();
+  };
+
+  /** Everyone's trophies, fetched once while the box is open (see trophies in topplista.js). */
+  let allTrophies = null;
+  const getTrophies = () => (allTrophies ??= trophies().catch(() => new Map()));
+
+  /** 🏆 for each Dagens bana won and 🥇 for each course where one has the fastest time, with those courses. */
+  const loadTrophies = async () => {
+    const box = body.querySelector('.my-trophies');
+    const [all, catalog] = await Promise.all([getTrophies(), loadCatalog().catch(() => null)]);
+    if (!box || !body.contains(box)) return;
+    const mine = all.get(currentPlayer()?.id) ?? { wins: 0, leads: [] };
+    const names = new Map();
+    catalog?.categories.forEach((c) => c.years.forEach((y) => y.events.forEach((e) => e.classes.forEach(
+      (cls) => cls.courses.forEach((course) => names.set(course.id, course.name))))));
+    box.innerHTML = `
+      <div class="trophy-row"><span class="trophy-big">🏆</span><div><b>${mine.wins} ${mine.wins === 1
+        ? 'vunnen dagens bana' : 'vunna dagens banor'}</b><small class="muted">snabbast när dagen var slut</small></div></div>
+      <div class="trophy-row"><span class="trophy-big">🥇</span><div><b>${mine.leads.length} banrekord</b><small class="muted">banor där du har snabbaste tiden i Tävla</small></div></div>
+      ${mine.leads.length ? `<ul class="lead-list">${mine.leads.map((l) => `<li>🥇 ${escapeHtml(names.get(l.courseId)
+        ?? l.courseId)} <span class="muted">${clock(l.seconds)}</span></li>`).join('')}</ul>` : ''}`;
   };
 
   const loadFriends = async () => {
     const list = body.querySelector('.friend-list');
     if (!list) return;
     let mates;
+    let all;
     try {
-      mates = await friends();
+      [mates, all] = await Promise.all([friends(), getTrophies()]);
     } catch (error) {
       list.innerHTML = `<li class="muted">${escapeHtml(error.message)}</li>`;
       return;
@@ -262,7 +288,7 @@ export function showAccount(onClose = null, start = null) {
     list.innerHTML = mates.map((m) => `
       <li class="mate ${m.state}" data-id="${escapeHtml(m.id)}" data-name="${escapeHtml(m.username)}">
         <div class="avatar small">${escapeHtml(initial(m.username))}</div>
-        <div class="friend-name"><b>${escapeHtml(m.username)}${m.state === 'friend' ? ' ★' : ''}</b>
+        <div class="friend-name"><b>${escapeHtml(m.username)}${m.state === 'friend' ? ' ★' : ''}${trophiesHtml(all.get(m.id))}</b>
           <small class="muted">${words[m.state]}</small></div>
         ${m.state === 'incoming' ? '<button class="btn primary small-button" data-do="accept">Ja</button>' : ''}
         <button class="btn small-button" data-do="remove">${m.state === 'friend' ? 'Ta bort' : m.state === 'incoming' ? 'Nej' : 'Ångra'}</button>
@@ -282,6 +308,11 @@ export function showAccount(onClose = null, start = null) {
   };
 
   render();
+}
+
+function clock(seconds) {
+  const s = Math.round(seconds);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
 function initial(name) {

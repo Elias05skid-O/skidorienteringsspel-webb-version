@@ -784,3 +784,9 @@ h1, h2, h3 { margin: 0; }
 .music-toggle { min-width: 44px; font-size: 18px; padding: 0 10px; }
 .start-music { position: absolute; top: 14px; left: 14px; }
 @media (max-width: 520px) { .start-music { top: 8px; left: 8px; } }
+/* Mina pokaler in the account box */
+.my-trophies { display: grid; gap: 8px; margin-bottom: 6px; }
+.trophy-row { display: flex; align-items: center; gap: 12px; }
+.trophy-row div { display: flex; flex-direction: column; }
+.trophy-big { font-size: 30px; line-height: 1; }
+.lead-list { list-style: none; padding: 0 0 0 4px; margin: 0; display: grid; gap: 3px; font-size: 14px; }

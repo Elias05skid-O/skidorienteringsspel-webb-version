@@ -7,7 +7,7 @@ import { loadCatalog, loadCourse } from './course.js';
 import { dailyId, randomId, generatedTitle, drawPreview, KINDS } from './dailyCourse.js';
 import { showHelp, isNewPlayer } from './help.js';
 import { isTopplistaCourse, topplista, saveDailyRun, saveRun, routeOf, currentPlayer, friendAsks, invites, answerInvite,
-  onAccountChange, fairSettings, dailyWins } from './topplista.js';
+  onAccountChange, fairSettings, trophies, trophiesHtml } from './topplista.js';
 import { startRace, SkiingMode, isTouchDevice, canFullscreen, toggleFullscreen, openedAsApp } from './race.js';
 import { mirrorCourse } from './mirror.js';
 import { bluetooth, ErgState, BOOST_STEPS, describeBoost, isDemo } from './erg.js';
@@ -102,27 +102,29 @@ async function showStartTopplista(id) {
   let rows;
   let wins;
   try {
-    [rows, wins] = await Promise.all([topplista(id), dailyWins().catch(() => new Map())]);
+    [rows, wins] = await Promise.all([topplista(id), trophies().catch(() => new Map())]);
   } catch {
     return;
   }
   const box = app.querySelector('.start-topplista');
   if (!box) return;
-  const trophies = (userId) => (wins.has(userId) ? ` <span class="trophies" title="Vunna dagens banor">🏆${
-    wins.get(userId).wins}</span>` : '');
   const shown = rows.filter((r, i) => i < START_TOPPLISTA_ROWS || r.mine);
-  const champions = [...wins.values()].slice(0, 3);
+  const champions = [...wins.values()].filter((w) => w.wins).slice(0, 3);
+  const leaders = [...wins.values()].filter((w) => w.leads.length)
+    .sort((a, b) => b.leads.length - a.leads.length).slice(0, 3);
   box.innerHTML = `
     <div class="start-topplista-head"><b>🏆 Dagens topplista</b><span class="muted">${rows.length
       ? `${rows.length} har åkt` : ''}</span></div>
     ${rows.length ? `<ol class="topplista">${shown.map((r) => `
       <li class="${r.mine ? 'mine' : ''} ${r.friend ? 'friend' : ''}"><span class="place">${rows.indexOf(r) + 1}.</span>
-        <span class="who">${escapeHtml(r.username)}${r.friend ? ' <span title="Vän">★</span>' : ''}${r.mine && r.username !== 'Du' ? ' (du)' : ''}${trophies(r.userId)}</span>
+        <span class="who">${escapeHtml(r.username)}${r.friend ? ' <span title="Vän">★</span>' : ''}${r.mine && r.username !== 'Du' ? ' (du)' : ''}${trophiesHtml(wins.get(r.userId))}</span>
         <span class="time">${formatTime(r.seconds)}</span>
         <span class="behind">${rows.indexOf(r) ? '+' + formatTime(r.seconds - rows[0].seconds) : ''}</span></li>`).join('')}</ol>`
       : '<p class="muted">Ingen har åkt dagens bana än. Bli först!</p>'}
-    ${champions.length ? `<div class="start-champions muted">Flest vinster: ${champions.map((w) =>
-      `${escapeHtml(w.username)} 🏆${w.wins}`).join(' · ')}</div>` : ''}`;
+    ${champions.length ? `<div class="start-champions muted">Flest vunna dagens banor: ${champions.map((w) =>
+      `${escapeHtml(w.username)} 🏆${w.wins}`).join(' · ')}</div>` : ''}
+    ${leaders.length ? `<div class="start-champions muted">Flest banrekord: ${leaders.map((w) =>
+      `${escapeHtml(w.username)} 🥇${w.leads.length}`).join(' · ')}</div>` : ''}`;
   box.hidden = false;
   box.addEventListener('click', () => {
     chosen.made = id;
@@ -478,7 +480,7 @@ async function showCourses(kind) {
     let rows;
     let wins;
     try {
-      [rows, wins] = await Promise.all([topplista(id), dailyWins().catch(() => new Map())]);
+      [rows, wins] = await Promise.all([topplista(id), trophies().catch(() => new Map())]);
     } catch (e) {
       if ((chosen.made ?? chosen.courseId) === id) topplistaBox.innerHTML = `<h3>🏆 Topplista</h3><p class="muted">${escapeHtml(e.message)}</p>`;
       return;
@@ -486,28 +488,29 @@ async function showCourses(kind) {
     if ((chosen.made ?? chosen.courseId) !== id) return;
     const me = currentPlayer();
     // 🏆 One for each Dagens bana won: the fastest time when the day was over.
-    const trophies = (userId) => (wins.has(userId) ? ` <span class="trophies" title="Vunna dagens banor">🏆${
-      wins.get(userId).wins}</span>` : '');
-    const champions = [...wins.entries()];
+    // The best: on Dagens bana those with most 🏆, on a course one competes on those with most 🥇.
+    const daily = isTopplistaCourse(id);
+    const champions = [...wins.entries()].filter(([, w]) => (daily ? w.wins : w.leads.length))
+      .sort(([, a], [, b]) => (daily ? b.wins - a.wins : b.leads.length - a.leads.length));
     topplistaBox.innerHTML = `
       <div class="topplista-head"><h3>🏆 Topplista</h3>
         <button class="btn small-button" data-account>${me ? `👤 ${escapeHtml(me.username)}` : '👤 Logga in'}</button></div>
       <p class="muted">${isTopplistaCourse(id)
         ? 'Fri åkning, samma bana och samma fart för alla. Den snabbaste när dagen är slut vinner en 🏆.'
-        : 'Tävla: fri åkning med samma fart för alla. Ditt bästa på banan kommer med.'}
+        : 'Tävla: fri åkning med samma fart för alla. Ditt bästa på banan kommer med, och den snabbaste får ett banrekord 🥇.'}
         ${me ? '' : 'Logga in för att synas för andra.'}</p>
       ${rows.length ? `<ol class="topplista">${rows.map((r, i) => `
         <li class="${r.mine ? 'mine' : ''} ${r.friend ? 'friend' : ''}"><span class="place">${i + 1}.</span>
-          <span class="who">${escapeHtml(r.username)}${r.friend ? ' <span title="Vän">★</span>' : ''}${r.mine && r.username !== 'Du' ? ' (du)' : ''}${trophies(r.userId)}</span>
+          <span class="who">${escapeHtml(r.username)}${r.friend ? ' <span title="Vän">★</span>' : ''}${r.mine && r.username !== 'Du' ? ' (du)' : ''}${trophiesHtml(wins.get(r.userId))}</span>
           <span class="time">${formatTime(r.seconds)}</span>
           <span class="behind">${i ? '+' + formatTime(r.seconds - rows[0].seconds) : ''}</span></li>`).join('')}</ol>
         <button class="btn primary" data-replay>▶ Kolla om – allas snabbaste</button>`
         : `<p>Ingen har kört ${isTopplistaCourse(id) ? 'dagens bana' : 'banan i tävlingsläget'} än. Bli först!</p>`}
-      ${champions.length ? `<h3 class="champions-head">Flest vunna dagens banor</h3><ol class="topplista champions">${
+      ${champions.length ? `<h3 class="champions-head">${daily ? 'Flest vunna dagens banor' : 'Flest banrekord 🥇'}</h3><ol class="topplista champions">${
         champions.slice(0, 10).map(([userId, w], i) => `
         <li class="${userId === me?.id ? 'mine' : ''}"><span class="place">${i + 1}.</span>
           <span class="who">${escapeHtml(w.username)}${userId === me?.id ? ' (du)' : ''}</span>
-          <span class="time">🏆 ${w.wins}</span></li>`).join('')}</ol>` : ''}`;
+          <span class="time">${daily ? `🏆 ${w.wins}` : `🥇 ${w.leads.length}`}</span></li>`).join('')}</ol>` : ''}`;
     topplistaBox.querySelector('[data-account]').addEventListener('click', () => openAccount(() => showTopplista(id)));
     topplistaBox.querySelector('[data-replay]')?.addEventListener('click', () => watchAgain(id, rows));
   }

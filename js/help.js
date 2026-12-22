@@ -59,7 +59,9 @@ const TOPICS = [
       eller med Xbox-kontroller (där är Spelare 1 den som är inloggad). Med SkiErg går den inte. Där syns alla som kört banan, snabbast först, och dina vänner
       märks med ★. Med <b>▶ Kolla om</b> ser du allas snabbaste åkningar samtidigt på kartan. Den som är
       snabbast när dagen är slut vinner en 🏆, och topplistan visar hur många dagens banor var och en har vunnit.</p>
-      <p><b>🎵 Musik</b> – spelet har en egen lugn melodi. Stäng av eller sätt på den med 🎵 på startskärmen och i
+      <p><b>Pokaler</b> – 🏆 för varje Dagens bana du vinner, och 🥇 banrekord för varje bana där du har snabbaste
+      tiden i Tävla. Du ser dina under 👤 Konto.</p>
+      <p><b>🎵 Musik</b> – spelet har en egen skön låt. Stäng av eller sätt på den med 🎵 på startskärmen och i
       banvalet, eller M på tangentbordet.</p>
       <p><b>👤 Konto</b> – uppe till höger på startskärmen. Välj ett namn och ett lösenord (ingen e-post).
       Lägg till vänner med deras namn; ni blir vänner när de säger ja.</p>
