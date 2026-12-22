@@ -648,6 +648,15 @@ h1, h2, h3 { margin: 0; }
 .start { position: relative; }
 .account-chip { position: absolute; top: 14px; right: 14px; }
 .daily-note { flex-basis: 100%; color: var(--muted); }
+.start-topplista { flex-basis: 100%; max-width: 520px; margin: 4px auto 0; padding: 10px 12px; text-align: left;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--card, #fff); cursor: pointer; }
+.start-topplista:hover { background: var(--hover); }
+.start-topplista-head { display: flex; justify-content: space-between; align-items: baseline; }
+.start-topplista .topplista { margin: 6px 0 4px; max-height: none; }
+.start-topplista .topplista li { padding: 3px 8px; }
+.start-topplista p { margin: 6px 0 2px; }
+.start-champions { font-size: 0.9em; }
+.start-topplista .who { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .small-button { padding: 4px 10px; font-size: 14px; }
 .account-card { width: min(460px, 100%); }
 .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: var(--hover); margin-bottom: 12px; }

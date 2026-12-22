@@ -35,6 +35,8 @@ I banvalet öppnar *🎲 Slumpa bana* ett val. *En av banorna* är en riktig tä
 
 Dagens bana är exakt samma bana för alla. Den som öppnar den först lägger den i spelet och sparar den på servern (`daily_courses`, `loadGenerated` i `js/dailyCourse.js`), och alla andra hämtar den därifrån. Annars kunde två spelare med olika versioner av spelet få olika banor, eftersom en ny version lägger banor på ett annat sätt (det hände 2026-12-22). Servern tar bara emot tider på den sparade banan. Utan internet läggs banan i webbläsaren, men då kommer tiden inte med på topplistan.
 
+Startskärmen visar dagens topplista under knappen för Dagens bana: de 5 snabbaste (och en själv om man är längre ner), med antalet 🏆, och vilka som har vunnit flest. Ett klick öppnar Dagens bana med hela topplistan (`showStartTopplista` i `js/main.js`).
+
 🏆 Den som har snabbaste tiden på Dagens bana när dagen är slut (svensk tid) vinner en pokal. Topplistan visar hur många pokaler var och en har, och under den finns *Flest vunna dagens banor* (`daily_wins` i `supabase/dagens.sql`).
 
 Under Internationella 2027 finns *Förberedelser Lillehammer VM*. Den har ingen egen bana: banvalet visar Sprint, Medeldistans och Långdistans, och varje klick lägger en ny bana på Lillehammers spårsystem runt Birkebeineren skistadion. Kartan och spåren kommer från arrangörens OCAD-fil (`mapOnly` i katalogen, se Mac-projektets `tools/ocad/README.md`).

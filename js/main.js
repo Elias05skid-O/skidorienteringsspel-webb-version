@@ -27,6 +27,9 @@ let padSettings = { ...DEFAULT_SETTINGS };
  */
 const roomChoice = { onChosen: null, onBack: null, buttonText: 'Skapa rum →', settings: { ...DEFAULT_SETTINGS } };
 
+/** How many of the fastest the start screen shows of today's topplista (and oneself if further down). */
+const START_TOPPLISTA_ROWS = 5;
+
 function show(html) {
   stopCurrent?.();
   stopCurrent = null;
@@ -61,6 +64,7 @@ function showStart() {
         <div class="daily-row">
           <span class="daily-label">📅 Dagens bana</span>${daily}
           <small class="daily-note">🏆 En ny bana varje dag, samma för alla, med topplista</small>
+          <div class="start-topplista" hidden></div>
         </div>
         <button class="btn help-button" data-help="goal">❓ Så spelar du</button>
       </div>
@@ -73,6 +77,7 @@ function showStart() {
     showCourses('solo');
   }));
   app.querySelector('[data-account]').addEventListener('click', () => openAccount(showStart));
+  showStartTopplista(today);
   // Friends who asked: a red number on the account button.
   if (currentPlayer()) {
     friendAsks().then((count) => {
@@ -84,6 +89,42 @@ function showStart() {
     showHelp(b.dataset.help);
     app.querySelector('.new-player')?.remove();
   }));
+}
+
+/**
+ * Today's topplista on the start screen, under Dagens bana: the fastest, oneself if further down, and who has
+ * won the most Dagens banor. A click opens Dagens bana with the whole topplista.
+ */
+async function showStartTopplista(id) {
+  let rows;
+  let wins;
+  try {
+    [rows, wins] = await Promise.all([topplista(id), dailyWins().catch(() => new Map())]);
+  } catch {
+    return;
+  }
+  const box = app.querySelector('.start-topplista');
+  if (!box) return;
+  const trophies = (userId) => (wins.has(userId) ? ` <span class="trophies" title="Vunna dagens banor">🏆${
+    wins.get(userId).wins}</span>` : '');
+  const shown = rows.filter((r, i) => i < START_TOPPLISTA_ROWS || r.mine);
+  const champions = [...wins.values()].slice(0, 3);
+  box.innerHTML = `
+    <div class="start-topplista-head"><b>🏆 Dagens topplista</b><span class="muted">${rows.length
+      ? `${rows.length} har åkt` : ''}</span></div>
+    ${rows.length ? `<ol class="topplista">${shown.map((r) => `
+      <li class="${r.mine ? 'mine' : ''} ${r.friend ? 'friend' : ''}"><span class="place">${rows.indexOf(r) + 1}.</span>
+        <span class="who">${escapeHtml(r.username)}${r.friend ? ' <span title="Vän">★</span>' : ''}${r.mine && r.username !== 'Du' ? ' (du)' : ''}${trophies(r.userId)}</span>
+        <span class="time">${formatTime(r.seconds)}</span>
+        <span class="behind">${rows.indexOf(r) ? '+' + formatTime(r.seconds - rows[0].seconds) : ''}</span></li>`).join('')}</ol>`
+      : '<p class="muted">Ingen har åkt dagens bana än. Bli först!</p>'}
+    ${champions.length ? `<div class="start-champions muted">Flest vinster: ${champions.map((w) =>
+      `${escapeHtml(w.username)} 🏆${w.wins}`).join(' · ')}</div>` : ''}`;
+  box.hidden = false;
+  box.addEventListener('click', () => {
+    chosen.made = id;
+    showCourses('solo');
+  });
 }
 
 // ---------------------------------------------------------------- course list
