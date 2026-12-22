@@ -87,7 +87,10 @@ const TOPICS = [
       <p><b>Knuffa</b>: åker du bredvid någon kan du trycka på KNUFFA om och om igen tills hen ramlar. Då kan
       staven eller skidan gå av, och det går långsammare. Med något trasigt blir knappen <b>SNO</b>: tryck många
       gånger nära en annan spelare eller en motionär för att sno en hel stav eller skida. Du kan också åka förbi en
-      plats med reservutrustning och få nya.</p>`,
+      plats med reservutrustning och få nya.</p>
+      <p><b>💨 Smit förbi</b>: åker en motionär rakt mot dig får hen en gul ring. Precis innan krocken blir ringen
+      grön och det står SMIT FÖRBI – tryck då på knappen (Y på kontrollen, K på datorn) så åker du förbi. Trycker du
+      för tidigt hinner du inte, och trycker du inte alls krockar du. Det går också utan prylar.</p>`,
   },
 ];
 

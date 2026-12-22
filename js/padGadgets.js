@@ -13,7 +13,7 @@ const NOTICE_SECONDS = 2.5;
 const MARK_STEP_METERS = 1.5;
 
 /** What the controller does with gadgets, added to the help. */
-export const GADGET_HELP = ['X: använd prylen', 'Y: knuffa / sno'];
+export const GADGET_HELP = ['X: använd prylen', 'Y: knuffa / sno / smit förbi en motionär'];
 
 /** The controls that give gadgets and the spare equipment places, the same for every player. */
 export function chooseGadgetPlaces(course) {
@@ -79,14 +79,17 @@ export class PadGadgets {
     return this.races[i].status();
   }
 
-  /** Each frame while racing: the buttons and what goes on. */
-  update(pads, racing) {
+  /**
+   * Each frame while racing: the buttons and what goes on.
+   * @param dodged for each player, true if Y slipped past a motionär this frame (then it does not push too)
+   */
+  update(pads, racing, dodged = []) {
     const t = performance.now();
     this.players.forEach((_, i) => {
       const finished = this.status(i).finished;
       if (racing && !finished) {
         if (pads[i].pressed(Button.X)) this.useGadget(i);
-        if (pads[i].pressed(Button.Y)) this.tapPush(i);
+        if (pads[i].pressed(Button.Y) && !dodged[i]) this.tapPush(i);
         this.checkSpares(i);
         this.updateMarking(i, t);
         this.checkPoop(i);
@@ -251,11 +254,14 @@ export class PadGadgets {
 
   showPush(i, racing) {
     const button = this.boxes[i].querySelector('.pad-push');
-    const steal = isBroken(this.state[i].broken);
+    // A motionär about to be skied into: the button slips past (Race.dodge).
+    const dodge = racing && Boolean(this.races[i].dodgeState);
+    const steal = !dodge && isBroken(this.state[i].broken);
     button.classList.toggle('steal', steal);
-    button.querySelector('span').textContent = steal ? '✋' : '🤜';
-    button.querySelector('b').textContent = steal ? 'SNO' : 'KNUFFA';
-    button.classList.toggle('near', racing && Boolean(this.pushTarget(i)));
+    button.classList.toggle('dodge', dodge);
+    button.querySelector('span').textContent = dodge ? '💨' : steal ? '✋' : '🤜';
+    button.querySelector('b').textContent = dodge ? 'SMIT FÖRBI' : steal ? 'SNO' : 'KNUFFA';
+    button.classList.toggle('near', dodge || (racing && Boolean(this.pushTarget(i))));
   }
 
   tapPush(i) {

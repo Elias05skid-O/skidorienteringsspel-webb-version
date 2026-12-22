@@ -23,8 +23,15 @@ export const BOT_RULES = {
   crashSeconds: { least: 1, most: 3, fullKmh: 30 },
   /** After a crash the same motionär cannot be crashed into again for this many seconds. */
   calmSeconds: 4,
-  /** How large they are drawn, compared with a skier (the Xbox mode draws them smaller still). */
-  scale: 0.8,
+  /** How large they are drawn, compared with a skier (the Xbox mode draws them smaller, see multiplayer.js). */
+  scale: 1.8,
+  /**
+   * Smita förbi: one press of the SNO button (Y with a controller, K on a computer) in the right moment, just
+   * before a crash, takes the racer past a motionär. In real seconds before skiing into them: warn shows that one
+   * is coming (a press then is too early, and the button rests for earlyRest), now is the moment; passSeconds is
+   * how long the one passed cannot be crashed into.
+   */
+  dodge: { warnSeconds: 1.6, nowSeconds: 0.6, earlyRest: 0.8, passSeconds: 2 },
   /** How near one must be to steal from them, in meters. */
   stealMeters: 10,
   /** Their jackets. */
@@ -142,6 +149,25 @@ export class TrailBots {
       if (d <= reach && (!best || d < best.distance)) best = { ...bot, distance: d };
     }
     return best;
+  }
+
+  /**
+   * The nearest motionär within reach (map pixels) that one can still crash into (not just crashed into or
+   * passed), or null: { id, x, y, heading, color, distance }.
+   */
+  nearestActive(place, seconds, reach, realSeconds) {
+    let best = null;
+    for (const bot of this.at(seconds)) {
+      if (realSeconds < this.bots[bot.id].calmUntil) continue;
+      const d = Math.hypot(bot.x - place.x, bot.y - place.y);
+      if (d <= reach && (!best || d < best.distance)) best = { ...bot, distance: d };
+    }
+    return best;
+  }
+
+  /** The racer slips past a motionär: they cannot be crashed into for a while (BOT_RULES.dodge.passSeconds). */
+  pass(id, realSeconds) {
+    this.bots[id].calmUntil = realSeconds + BOT_RULES.dodge.passSeconds;
   }
 
   /**

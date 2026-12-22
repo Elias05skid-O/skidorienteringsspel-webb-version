@@ -775,3 +775,8 @@ h1, h2, h3 { margin: 0; }
   .start-topplista .topplista li { grid-template-columns: 2em 1fr auto; }
   .start-topplista .behind { display: none; }
 }
+/* SMIT FÖRBI: the SNO button when a motionär is about to be skied into (Race.dodge) */
+.push-button.dodge b, .pad-push.dodge b { color: rgb(20, 130, 60); }
+.push-button.dodge.near, .pad-push.dodge.near { border-color: rgb(30, 170, 70); box-shadow: 0 0 0 4px rgba(30, 170, 70, 0.35); }
+.dodge-bar.hidden { display: none; }
+.push-button.dodge b { font-size: 9px; }

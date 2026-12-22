@@ -15,7 +15,7 @@ import { saveDailyRun, currentPlayer } from './topplista.js';
 
 /** What the controller does in the race. */
 export const CONTROLLER_HELP = ['Vänster spak: åkriktning', 'Höger spak: vrid kartan', 'RT: gas  ·  LT: broms',
-  'A: boost (laddas upp)', '☰: meny'];
+  'A: boost (laddas upp)', 'Y: smit förbi en motionär (precis innan krocken)', '☰: meny'];
 
 const COUNTDOWN_SECONDS = 3;
 const GO_SHOWN_SECONDS = 1.2;
@@ -173,8 +173,10 @@ function settingsText(settings) {
 
 /** The controller help, with the gadget buttons when playing with gadgets. */
 function helpFor(settings) {
-  if (settings.daily) return CONTROLLER_HELP.filter((line) => !line.startsWith('A:'));
-  return settings.gadgets ? [...CONTROLLER_HELP.slice(0, -1), ...GADGET_HELP, CONTROLLER_HELP.at(-1)] : CONTROLLER_HELP;
+  // Dagens bana: no boost and no motionärer.
+  if (settings.daily) return CONTROLLER_HELP.filter((line) => !line.startsWith('A:') && !line.startsWith('Y:'));
+  const plain = CONTROLLER_HELP.filter((line) => !line.startsWith('Y:'));
+  return settings.gadgets ? [...plain.slice(0, -1), ...GADGET_HELP, plain.at(-1)] : CONTROLLER_HELP;
 }
 
 class MultiplayerRace {
@@ -229,7 +231,8 @@ class MultiplayerRace {
         ...(settings.daily && i === 0 ? { record: true, onFinish: (run) => saveDailyRun(course, run) } : {}),
         // The parts of the screen are small: fewer motionärer, drawn smaller.
         botShare: 0.4,
-        botScale: 0.5,
+        botScale: 1.4,
+        dodgeKey: 'Y',
         ...(gadgets ? {
           highlightControls: places.gadgetControls,
           spares: places.spares,
@@ -327,7 +330,10 @@ class MultiplayerRace {
       else if (this.phase === 'racing' && now() - this.startTime > GO_SHOWN_SECONDS) this.updateLeaderboard();
       this.showOthers();
     }
-    this.gadgets?.update(this.pads, this.phase === 'racing' && !this.menuOpen);
+    // Y slips past a motionär in the right moment (Race.dodge); otherwise it pushes or steals (with gadgets).
+    const racingNow = this.phase === 'racing' && !this.menuOpen;
+    const dodged = this.pads.map((pad, i) => racingNow && pad.pressed(Button.Y) && this.races[i].dodge());
+    this.gadgets?.update(this.pads, racingNow, dodged);
     this.frame = requestAnimationFrame(() => this.tick());
   }
 

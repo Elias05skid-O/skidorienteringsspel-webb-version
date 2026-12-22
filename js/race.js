@@ -198,6 +198,7 @@ const OTHERS_ALPHA = 0.45;
  *   speedFactor       the game speed, a factor on the normal speed (see gameSpeed.js)
  *   trailOverride (at, trail) → the trail type to ski at, such as a trail made during the race
  *   botShare, botScale how many motionärer there are and how large they are drawn, compared with usual (1)
+ *   dodgeKey          the key or button that slips past a motionär (see dodge), shown by the one coming
  *   competition       a race for the topplista (see topplista.js): the speed is the same for everyone (kraft and
  *                     tempo cannot be changed, as against others), and the way skied is recorded
  *   record            the way skied is recorded (for the topplista), in a race against others
@@ -829,7 +830,12 @@ class Race {
       }
     }
     this.botSeconds += seconds;
-    if (this.bots && this.started && !this.finished && !this.isHeldStill()) this.checkBotCrash(t);
+    if (this.bots && this.started && !this.finished && !this.isHeldStill()) {
+      this.watchBots(t);
+      this.checkBotCrash(t);
+    } else {
+      this.dodgeState = null;
+    }
     this.trail = trail;
     this.grade = grade;
     this.draw();
@@ -860,6 +866,47 @@ class Race {
     this.showMessage(`Du krockade med en motionär i ${Math.round(kmh)} km/h! Du står still i `
       + `${String(seconds).replace('.', ',')} s`, seconds + 1);
     this.options.onBotCrash?.();
+  }
+
+  /**
+   * Which motionär is about to be skied into, and how soon: dodgeState is null, or { id, state: 'warn' (coming)
+   * or 'now' (the moment to slip past, see dodge) }. How soon is measured from how fast the gap closes, in real
+   * seconds, so it is the same at every speed and tempo.
+   */
+  watchBots(t) {
+    const crash = BOT_RULES.crashMeters / this.course.metersPerPixel;
+    const bot = this.bots.nearestActive(this.skier.position, this.botSeconds, crash * 12, t);
+    const last = this.dodgeWatch;
+    this.dodgeWatch = bot ? { id: bot.id, distance: bot.distance, t } : null;
+    this.dodgeState = null;
+    if (!bot || !last || last.id !== bot.id || t <= last.t) return;
+    const closing = (last.distance - bot.distance) / (t - last.t);
+    this.dodgeClosing = 0.7 * (this.dodgeClosing ?? closing) + 0.3 * closing;
+    if (this.dodgeClosing <= 0) return;
+    const soon = Math.max(0, bot.distance - crash) / this.dodgeClosing;
+    const { warnSeconds, nowSeconds } = BOT_RULES.dodge;
+    if (soon <= nowSeconds) this.dodgeState = { id: bot.id, state: 'now' };
+    else if (soon <= warnSeconds) this.dodgeState = { id: bot.id, state: 'warn' };
+  }
+
+  /**
+   * Smita förbi: the SNO button pressed while a motionär is coming. In the right moment the racer slips past;
+   * too early, the button rests a little (so it cannot just be pressed again and again).
+   * @returns true if the press was about a motionär (whatever came of it), false if none is coming
+   */
+  dodge() {
+    if (!this.dodgeState) return false;
+    const t = now();
+    if (t < (this.dodgeRestUntil ?? 0)) return true;
+    if (this.dodgeState.state === 'now') {
+      this.bots.pass(this.dodgeState.id, t);
+      this.dodgeState = null;
+      this.showMessage('💨 Du smet förbi motionären!', 1.5);
+    } else {
+      this.dodgeRestUntil = t + BOT_RULES.dodge.earlyRest;
+      this.showMessage('För tidigt! Tryck precis innan du når motionären', 1.5);
+    }
+    return true;
   }
 
   /** The nearest motionär within some meters, or null (for stealing a pole or ski from them). */
@@ -1723,7 +1770,36 @@ class Race {
       g.arc(0, -size * 0.06, size * 0.12, 0, 2 * Math.PI);
       g.fill();
       g.restore();
+      // The one about to be skied into: a yellow ring while it comes, green in the moment to slip past.
+      if (this.dodgeState?.id === bot.id) this.drawDodgeRing(g, bot, size, this.dodgeState.state === 'now');
     }
+  }
+
+  /** The ring round a motionär one is about to ski into, and in the right moment SMIT FÖRBI with the key. */
+  drawDodgeRing(g, bot, size, now) {
+    g.save();
+    g.lineWidth = size * (now ? 0.12 : 0.08);
+    g.strokeStyle = now ? 'rgb(30, 170, 70)' : 'rgb(240, 180, 0)';
+    g.beginPath();
+    g.arc(bot.x, bot.y, size * 0.95, 0, 2 * Math.PI);
+    g.stroke();
+    if (now) {
+      // Upright on the screen, however the map is turned: drawn without the map's turn.
+      const m = g.getTransform();
+      const scale = Math.hypot(m.a, m.b);
+      const p = m.transformPoint(new DOMPoint(bot.x, bot.y));
+      g.resetTransform();
+      const key = this.options.dodgeKey ? ` (${this.options.dodgeKey})` : '';
+      g.font = `bold ${size * scale * 0.42}px system-ui, sans-serif`;
+      g.textAlign = 'center';
+      g.lineWidth = size * scale * 0.1;
+      g.strokeStyle = 'white';
+      g.fillStyle = 'rgb(20, 120, 50)';
+      const text = `💨 SMIT FÖRBI${key}`;
+      g.strokeText(text, p.x, p.y - size * scale * 1.15);
+      g.fillText(text, p.x, p.y - size * scale * 1.15);
+    }
+    g.restore();
   }
 
   drawSpares(g) {

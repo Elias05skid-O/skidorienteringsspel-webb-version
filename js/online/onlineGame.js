@@ -3,7 +3,7 @@
 // others. With gadgets there is a boost button, a field for the gadget picked up at the controls, and a push
 // button for pushing over someone skiing close by, or stealing their pole or ski (see push.js), and spare
 // equipment places on the map (see spares.js).
-import { startOnlineRace } from '../race.js';
+import { startOnlineRace, isTouchDevice } from '../race.js';
 import { leaderboard, showLeaderboard } from '../leaderboard.js';
 import { stateToSend } from './protocol.js';
 import { ONLINE_RULES } from './rules.js';
@@ -82,7 +82,9 @@ class OnlineGame {
             <button class="push-button" aria-label="Knuffa"><span>🤜</span><b>KNUFFA</b></button>
             <button class="boost-button" aria-label="Boost"><span class="boost-charge"></span><b>BOOST</b></button>
           </div>
-        </div>` : ''}
+        </div>` : `<div class="gadget-bar dodge-bar hidden">
+          <button class="push-button dodge" aria-label="Smit förbi"><span>💨</span><b>SMIT FÖRBI</b></button>
+        </div>`}
         <div class="online-gadget-list hidden"><div class="menu-card">
           <h2>Prylar</h2>${gadgetListHtml()}
           <button class="btn huge" data-action="close-list">Stäng</button>
@@ -119,6 +121,7 @@ class OnlineGame {
       spares: this.spares,
       speedFactor: gameSpeed(this.settings.speed).factor,
       fair: this.settings.daily,
+      dodgeKey: isTouchDevice() ? null : 'K',
       // Dagens bana: the time goes on the topplista if it is this player's best (signed in on this device).
       ...(this.settings.daily ? { record: true, onFinish: (run) => saveDailyRun(course, run) } : {}),
       trailOverride: (at, trail) => this.trailAt(at, trail),
@@ -128,6 +131,7 @@ class OnlineGame {
     this.bindWatching();
     this.bindConfirm();
     if (this.gadgets) this.bindGadgets();
+    else this.bindDodge();
     this.countDown(countdown);
     this.sendTimer = setInterval(() => room.sendState(stateToSend(this.race.status())), ONLINE_RULES.sendEveryMs);
     this.unlisten.push(room.on('states', (states) => this.update(states)));
@@ -354,17 +358,51 @@ class OnlineGame {
     return this.race.nearestBot(BOT_RULES.stealMeters) ? { id: null, bot: true } : null;
   }
 
-  /** KNUFFA, or SNO with something broken; grey with no one close enough. */
+  /**
+   * KNUFFA, or SNO with something broken, or SMIT FÖRBI with a motionär about to be skied into (Race.dodge);
+   * grey with no one close enough.
+   */
   showPushButton() {
-    const steal = isBroken(this.broken);
-    if (steal !== this.shownSteal) {
-      this.shownSteal = steal;
-      this.pushButton.classList.toggle('steal', steal);
-      this.pushButton.querySelector('span').textContent = steal ? '✋' : '🤜';
-      this.pushButton.querySelector('b').textContent = steal ? 'SNO' : 'KNUFFA';
-      this.pushButton.setAttribute('aria-label', steal ? 'Sno' : 'Knuffa');
+    const dodge = Boolean(this.race.dodgeState);
+    const shown = dodge ? 'dodge' : isBroken(this.broken) ? 'steal' : 'push';
+    if (shown !== this.shownPush) {
+      this.shownPush = shown;
+      this.pushButton.classList.toggle('steal', shown === 'steal');
+      this.pushButton.classList.toggle('dodge', shown === 'dodge');
+      this.pushButton.querySelector('span').textContent = { dodge: '💨', steal: '✋', push: '🤜' }[shown];
+      this.pushButton.querySelector('b').textContent = { dodge: 'SMIT FÖRBI', steal: 'SNO', push: 'KNUFFA' }[shown];
+      this.pushButton.setAttribute('aria-label', { dodge: 'Smit förbi', steal: 'Sno', push: 'Knuffa' }[shown]);
     }
-    this.pushButton.classList.toggle('near', Boolean(this.pushTarget()));
+    this.pushButton.classList.toggle('near', dodge || Boolean(this.pushTarget()));
+  }
+
+  /**
+   * Without gadgets: only SMIT FÖRBI, shown while a motionär is about to be skied into (tap it, or K on a
+   * computer, in the right moment; see Race.dodge).
+   */
+  bindDodge() {
+    const bar = this.app.querySelector('.dodge-bar');
+    const button = bar.querySelector('.push-button');
+    bar.addEventListener('pointerdown', (e) => e.stopPropagation());
+    const press = () => {
+      if (!this.race.dodge()) return;
+      button.classList.remove('tapped');
+      void button.offsetWidth;
+      button.classList.add('tapped');
+    };
+    button.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      press();
+    });
+    this.onKey = (e) => {
+      if (e.code === 'KeyK') press();
+    };
+    window.addEventListener('keydown', this.onKey);
+    this.gadgetTimer = setInterval(() => {
+      const shown = Boolean(this.race.dodgeState);
+      bar.classList.toggle('hidden', !shown);
+      button.classList.toggle('near', shown);
+    }, 50);
   }
 
   /**
@@ -372,6 +410,12 @@ class OnlineGame {
    * steal what is broken from them.
    */
   tapPush() {
+    if (this.race.dodge()) {
+      this.pushButton.classList.remove('tapped');
+      void this.pushButton.offsetWidth;
+      this.pushButton.classList.add('tapped');
+      return;
+    }
     const target = this.pushTarget();
     const t = performance.now();
     if (!target || t - this.lastTap < PUSH_RULES.tapGapMs) return;
