@@ -117,11 +117,12 @@ h1, h2, h3 { margin: 0; }
 .preview-title { font-size: 20px; font-weight: 700; }
 .preview { flex: 1; min-height: 260px; display: flex; align-items: center; justify-content: center; margin: 8px 0 14px; }
 .preview img { max-width: 100%; max-height: 62vh; object-fit: contain; border-radius: 8px; }
-.start-area.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.start-area.modes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 /* Dagens bana: only Fri åkning, over the whole width. */
 .start-area.modes:has(> [hidden]) { grid-template-columns: 1fr; }
 [hidden] { display: none !important; }
-.btn.mode { height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+/* At least 62 px; on a phone a longer text makes the button taller instead of running over the one above. */
+.btn.mode { min-height: 62px; height: auto; padding-top: 8px; padding-bottom: 8px; line-height: 1.25; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
 .btn.mode small { font-weight: 400; font-size: 13px; }
 .erg-connection {
   display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
@@ -794,3 +795,8 @@ h1, h2, h3 { margin: 0; }
 .beta-tag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; vertical-align: 2px;
   font-size: 10px; font-weight: 800; letter-spacing: .06em; line-height: 1.5; background: #f4b740; color: #3b2a00; }
 .btn:disabled .beta-tag { opacity: .6; }
+/* On a phone the tag sits in the button's corner, so the name keeps its line and both buttons stay as wide. */
+.btn.mode { position: relative; }
+@media (max-width: 520px) {
+  .beta-tag { position: absolute; top: -8px; right: 8px; margin: 0; padding: 0 5px; font-size: 9px; box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
+}
