@@ -21,7 +21,7 @@ const LATER_LENGTH = 30;
  * A stub this short (pixels) that ends at once is not a way to choose: a leftover of the map reading, or a
  * trail end no one skis into. It does not make a junction, so a chosen turn waits for the real one.
  */
-const STUB = 14;
+export const STUB = 14;
 
 export const Turn = {
   NONE: { name: '–' },

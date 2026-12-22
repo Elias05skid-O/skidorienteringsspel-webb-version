@@ -1,9 +1,11 @@
 // The controls must be taken in order: a control counts when the skier comes close to its middle and it is
 // the next one. The finish counts only after the last control. A port of RaceProgress.java.
 export class RaceProgress {
-  constructor(course, punchShare) {
+  /** @param radii optional: how near each control and then the finish must be come (pixels), instead */
+  constructor(course, punchShare, radii = null) {
     this.course = course;
     this.punchShare = punchShare;
+    this.radii = radii;
     this.punchTimes = [];
   }
 
@@ -21,7 +23,7 @@ export class RaceProgress {
     const next = this.nextIndex;
     const finish = next === this.course.controls.length;
     const target = finish ? this.course.finish : this.course.controls[next];
-    const radius = (finish ? this.course.finishRadius : this.course.controlRadius) * this.punchShare;
+    const radius = this.radii?.[next] ?? (finish ? this.course.finishRadius : this.course.controlRadius) * this.punchShare;
     if (distanceToSegment(target, from, to) > radius) return false;
     this.punchTimes.push(raceSeconds);
     return true;

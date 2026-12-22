@@ -14,6 +14,7 @@ import { SPARE_SYMBOL } from './online/spares.js';
 import { Skier } from './skier.js';
 import { RaceProgress } from './raceProgress.js';
 import { TrailFollower, Turn, Stop, angleBetween } from './trailFollower.js';
+import { TrailRoutes } from './trailRoutes.js';
 import { TrailType } from './course.js';
 import { KeyboardErg, ErgAverage, NO_READING, ErgState, bluetooth } from './erg.js';
 import { formatTime, paceText, escapeHtml } from './format.js';
@@ -39,6 +40,8 @@ export const ROUTE_STEP = 0.5;
 const DEFAULT_TEMPO_INDEX = 2;
 const MAX_FRAME_SECONDS = 0.1;
 const START_TRAIL_DISTANCE = 60;
+/** A control or finish off the trails is taken this much (pixels) further away than the nearest trail. */
+const OFF_TRAIL_MARGIN = 2;
 const TURN_PIXELS = 4;
 const NORMAL_EFFORT = 50;
 const EFFORT_STEP = 10;
@@ -85,12 +88,19 @@ const READ_AHEAD_MOST = 0.7;
 const READ_AHEAD_WIDTH = 0.85;
 const READ_AHEAD_HEIGHT = 0.85;
 /**
- * With a SkiErg the camera shows the leg being skied as large as it can: the skier and the control fill the free
- * part of the screen, with only this much room round them (control radii), and the next leg is not read in.
+ * With a SkiErg the camera shows the leg being skied as large as it can: the skier, the control and a way there
+ * along the trails fill the free part of the screen, with only this much room round them (control radii). The
+ * next leg comes in only when no junction is left before the control (see ergFrame).
  */
 const ERG_FRAME_PAD = 1.6;
 const ERG_FRAME_SHARE = 0.94;
 const ERG_FRAME_MIN = 8;
+/** With a SkiErg the camera zooms out as far as needed to show the way to the control (long legs too). */
+const ERG_MIN_ZOOM = 0.02;
+/** How slowly the next leg comes in (and goes) when no junction is left before the control. */
+const ERG_AHEAD_SECONDS = 0.6;
+/** … and keeps the control and the way there at least this far (screen pixels) in from the free part's edges. */
+const KEEP_IN = 6;
 /** How quickly the camera follows: moving, zooming, and turning to a new leg (the player's own zoom is at once). */
 const CAMERA_SECONDS = 0.25;
 const ZOOM_SECONDS = 0.3;
@@ -747,7 +757,20 @@ class Race {
       }
     }
     this.skier = new Skier(start, heading);
-    this.progress = new RaceProgress(this.layout, this.course.punchShare);
+    // Along the trails a control or the finish off them is taken from the nearest place on the trails.
+    this.routes = null;
+    this.ergAhead = 0;
+    let radii = null;
+    if (this.mode === SkiingMode.TRAILS && this.follower.edge >= 0) {
+      this.routes = new TrailRoutes(this.course.graph, this.follower.edge);
+      const { controls, finish, controlRadius, finishRadius } = this.layout;
+      radii = [...controls, finish].map((p, i) => {
+        const usual = (i === controls.length ? finishRadius : controlRadius) * this.course.punchShare;
+        const place = this.routes.nearest(p);
+        return place !== null && place.gap > usual ? place.gap + OFF_TRAIL_MARGIN : usual;
+      });
+    }
+    this.progress = new RaceProgress(this.layout, this.course.punchShare, radii);
     this.trailHeading = heading;
     this.keyboardErg = new KeyboardErg();
     this.ergReading = NO_READING;
@@ -1343,6 +1366,52 @@ class Race {
   }
 
   /**
+   * With a SkiErg: the skier, the control and a way there along the trails (the fastest), as large as they go,
+   * so the way to the control is always seen, however far round it goes. When no junction is left before the
+   * control, the next leg comes in too (its control and a way there), slowly, as there is nothing to choose
+   * before the control.
+   */
+  ergFrame(frame, leg, skier, to) {
+    const { controls, finish, controlRadius } = this.layout;
+    const pad = controlRadius * ERG_FRAME_PAD;
+    const points = [skier, to];
+    let clear = false;
+    const f = this.follower;
+    if (this.routes && f.edge >= 0) {
+      const edge = this.course.graph.edge(f.edge);
+      const route = this.routes.route(this.routes.field(leg, to), f.edge, f.forward ? f.along : edge.length - f.along,
+        f.forward, controlRadius);
+      if (route) {
+        points.push(...route.points);
+        clear = route.ahead && !route.junction;
+      }
+    }
+    const after = leg < controls.length - 1 ? controls[leg + 1] : leg === controls.length - 1 ? finish : null;
+    // Slowly in and out, so the camera does not jump at the last junction.
+    const t = now();
+    const seconds = Math.min(0.1, Math.max(0, t - (this.ergAheadTime ?? t)));
+    this.ergAheadTime = t;
+    const goal = clear && after !== null ? 1 : 0;
+    this.ergAhead += (goal - this.ergAhead) * (1 - Math.exp(-seconds / ERG_AHEAD_SECONDS));
+    if (Math.abs(goal - this.ergAhead) < 0.002) this.ergAhead = goal;
+    const close = frame(points, pad, ERG_FRAME_SHARE, ERG_FRAME_SHARE);
+    if (this.ergAhead <= 0 || after === null) return close;
+    const more = [...points, after];
+    const atControl = this.routes.nearest(to);
+    if (atControl) {
+      const next = this.routes.route(this.routes.field(leg + 1, after), atControl.edge, atControl.distance, null,
+        controlRadius);
+      if (next) more.push(...next.points);
+    }
+    const far = frame(more, pad, ERG_FRAME_SHARE, ERG_FRAME_SHARE);
+    const eased = this.ergAhead * this.ergAhead * (3 - 2 * this.ergAhead);
+    // What must be seen is the way to this control; the next leg comes in as far as it goes.
+    return { zoom: close.zoom + (Math.min(close.zoom, far.zoom) - close.zoom) * eased,
+      right: close.right + (far.right - close.right) * eased, down: close.down + (far.down - close.down) * eased,
+      box: close.box };
+  }
+
+  /**
    * Turned so the leg points up, and framing the skier and the next control in the free part of the screen
    * (freeArea): zooming in slowly as the skier gets near the control, so what is skied already goes off the
    * screen but the control is always on it. Well before the control the next one comes in too, so the player can
@@ -1374,13 +1443,14 @@ class Race {
       const ds = points.map(toDown);
       const width = Math.max(Math.max(...rs) - Math.min(...rs) + 2 * pad, smallest);
       const height = Math.max(Math.max(...ds) - Math.min(...ds) + 2 * pad, smallest);
+      const box = { minR: Math.min(...rs), maxR: Math.max(...rs), minD: Math.min(...ds), maxD: Math.max(...ds) };
       return { zoom: Math.min(free.width * shareW / width, free.height * shareH / height),
-        right: (Math.max(...rs) + Math.min(...rs)) / 2, down: (Math.max(...ds) + Math.min(...ds)) / 2 };
+        right: (box.maxR + box.minR) / 2, down: (box.maxD + box.minD) / 2, box };
     };
     const now1 = this.erg
-      ? frame([skier, to], controlRadius * ERG_FRAME_PAD, ERG_FRAME_SHARE, ERG_FRAME_SHARE)
-      : frame([skier, to], controlRadius * FRAME_PAD, FRAME_WIDTH, FRAME_HEIGHT);
-    let zoom = clamp(now1.zoom * this.userZoom, MIN_ZOOM, MAX_ZOOM);
+      ? this.ergFrame(frame, leg, skier, to)
+      : { ...frame([skier, to], controlRadius * FRAME_PAD, FRAME_WIDTH, FRAME_HEIGHT), box: null };
+    let zoom = clamp(now1.zoom * this.userZoom, this.erg ? ERG_MIN_ZOOM : MIN_ZOOM, MAX_ZOOM);
     let right = now1.right;
     let down = now1.down;
 
@@ -1430,6 +1500,13 @@ class Race {
     const highY = free.bottom - Math.min(edgeY, free.height / 2);
     right += (screenX - clamp(screenX, lowX, highX)) / zoom;
     down += (screenY - clamp(screenY, lowY, highY)) / zoom;
+    // With a SkiErg the control and the way there are never pushed off the screen by the above.
+    if (now1.box) {
+      const fit = (value, low, high) => (low <= high ? clamp(value, low, high) : (low + high) / 2);
+      const b = now1.box;
+      right = fit(right, b.maxR - (free.right - KEEP_IN - free.W / 2) / zoom, b.minR + (free.W / 2 - free.left - KEEP_IN) / zoom);
+      down = fit(down, b.maxD - (free.bottom - KEEP_IN - free.H / 2) / zoom, b.minD + (free.H / 2 - free.top - KEEP_IN) / zoom);
+    }
     const middle = fromScreen(right, down);
     return [middle.x, middle.y, turn, zoom];
   }
