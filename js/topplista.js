@@ -264,10 +264,11 @@ export async function inviteAnswers(roomCode) {
 /**
  * Saves a finished race: on the server when signed in, and the best on this device always.
  * @param run { seconds, splits, route } (route: see Race.recordRoute)
- * @param controls the controls of the course skied, which must be those of the course kept on the server
+ * @param controls for Dagens bana the controls of the course skied, which must be those of the course kept on the
+ *   server; none for a real course (Tävla)
  * @returns a sentence for the result box
  */
-export async function saveRun(courseId, run, controls) {
+export async function saveRun(courseId, run, controls = null) {
   const local = localBest(courseId);
   const better = !local || run.seconds < local.seconds;
   if (better) keepLocal(courseId, run);
@@ -276,7 +277,7 @@ export async function saveRun(courseId, run, controls) {
   let place;
   try {
     place = await rpc('submit_run', { p_course: courseId, p_seconds: run.seconds, p_splits: run.splits,
-      p_route: run.route, p_controls: controls.map((c) => [c.x, c.y]) });
+      p_route: run.route, p_controls: controls ? controls.map((c) => [c.x, c.y]) : null });
   } catch (e) {
     // The server takes only times on the course kept there (the one everyone skis).
     if (/other course/.test(e.message)) return 'Du åkte en annan version av dagens bana. Ladda om sidan och åk igen – den här tiden räknas inte.';

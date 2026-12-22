@@ -5,7 +5,7 @@ import { MAX_PADS, readPads } from './gamepads.js';
 import { loadCatalog, loadCourse } from './course.js';
 import { dailyId, randomId, generatedTitle, drawPreview, KINDS } from './dailyCourse.js';
 import { showHelp, isNewPlayer } from './help.js';
-import { isTopplistaCourse, topplista, saveDailyRun, routeOf, currentPlayer, friendAsks, invites, answerInvite,
+import { isTopplistaCourse, topplista, saveDailyRun, saveRun, routeOf, currentPlayer, friendAsks, invites, answerInvite,
   onAccountChange, fairSettings, dailyWins } from './topplista.js';
 import { startRace, SkiingMode, isTouchDevice, canFullscreen, toggleFullscreen, openedAsApp } from './race.js';
 import { mirrorCourse } from './mirror.js';
@@ -16,7 +16,8 @@ const app = document.getElementById('app');
 let stopCurrent = null;
 
 /** What the player chose last, kept while moving between the screens. */
-const chosen = { category: null, year: null, event: null, className: null, courseId: null, boost: 0, made: null };
+const chosen = { category: null, year: null, event: null, className: null, courseId: null, boost: 0, made: null,
+  compete: false };
 /** The game controllers that joined the last race with several players, so they join again. */
 let lastPads = [];
 /** The settings last chosen for several players with controllers (gadgets, game speed, mirrored map). */
@@ -203,6 +204,10 @@ async function showCourses(kind) {
           <div class="preview-title"></div>
           <div class="muted preview-subtitle"></div>
           <div class="preview"><img alt="Kartan"></div>
+          ${kind === 'solo' ? `<div class="gadget-choice compete-choice" hidden>
+            <button class="btn" data-compete="false"><b>🏋️ Träna</b><small>välj fart och tempo själv</small></button>
+            <button class="btn" data-compete="true"><b>🏆 Tävla</b><small>fast fart, samma för alla, topplista</small></button>
+          </div>` : ''}
           <div class="start-area"></div>
           <div class="topplista-box" hidden></div>
         </section>
@@ -214,6 +219,11 @@ async function showCourses(kind) {
   const lists = Object.fromEntries([...app.querySelectorAll('[data-list]')].map((el) => [el.dataset.list, el]));
   const startArea = app.querySelector('.start-area');
   const topplistaBox = app.querySelector('.topplista-box');
+  const competeChoice = app.querySelector('.compete-choice');
+  competeChoice?.querySelectorAll('[data-compete]').forEach((b) => b.addEventListener('click', () => {
+    chosen.compete = b.dataset.compete === 'true';
+    render();
+  }));
   // Dagens bana is skied the same way by everyone; with a SkiErg the speed is the puller's own, so not there.
   if (skiErg) {
     app.querySelector('[data-daily]').hidden = true;
@@ -347,8 +357,9 @@ async function showCourses(kind) {
       return;
     }
     app.querySelector('.preview canvas')?.remove();
-    topplistaBox.hidden = true;
     startArea.querySelectorAll('[data-start=TRAILS]').forEach((b) => { b.hidden = false; });
+    // Spela själv on a real course: Träna or Tävla (a fixed speed for all and a topplista for the course).
+    showCompete(course && !course.mapOnly ? course.id : null);
     app.querySelector('.preview-title').textContent = course ? course.name : 'Ingen bana vald';
     app.querySelector('.preview-subtitle').textContent = course ? `${category.name} · ${course.date}` : '';
     const img = app.querySelector('.preview img');
@@ -361,7 +372,10 @@ async function showCourses(kind) {
     } else {
       img.hidden = true;
     }
-    startArea.querySelectorAll('[data-start]').forEach((b) => { b.disabled = !course || Boolean(course.mapOnly); });
+    startArea.querySelectorAll('[data-start]').forEach((b) => {
+      b.disabled = !course || Boolean(course.mapOnly) || (b.dataset.start === 'TRAILS' && Boolean(competeChoice)
+        && chosen.compete);
+    });
     lockSettings(false);
     if (course?.mapOnly) {
       app.querySelector('.preview-title').textContent = mapName(course);
@@ -412,6 +426,8 @@ async function showCourses(kind) {
     const daily = isTopplistaCourse(id);
     startArea.querySelectorAll('[data-start=TRAILS]').forEach((b) => { b.hidden = daily; });
     lockSettings(daily);
+    // Dagens bana is always a competition; a new course on chance is new each time, so it has no topplista.
+    showCompete(null);
     topplistaBox.hidden = !daily;
     if (daily) showTopplista(id);
     loadCourse(id).then((course) => {
@@ -427,7 +443,33 @@ async function showCourses(kind) {
     });
   }
 
-  /** The topplista of a Dagens bana under its map, with Kolla om. */
+  /**
+   * Träna or Tävla, for a real course when playing alone (id; null hides the choice). Tävla is skied freely at
+   * the same speed for everyone, as Dagens bana, so Följ spåren is greyed out, and the course's topplista is shown.
+   */
+  function showCompete(id) {
+    if (!competeChoice) {
+      topplistaBox.hidden = true;
+      return;
+    }
+    competeChoice.hidden = !id;
+    const competing = Boolean(id) && chosen.compete;
+    competeChoice.querySelectorAll('[data-compete]').forEach((b) => {
+      b.classList.toggle('chosen', (b.dataset.compete === 'true') === chosen.compete);
+    });
+    startArea.querySelectorAll('[data-start=TRAILS]').forEach((b) => {
+      if (competing) b.disabled = true;
+      b.classList.toggle('greyed', competing);
+      b.title = competing ? 'När du tävlar åker alla med fri åkning' : '';
+    });
+    startArea.querySelectorAll('[data-start=FREE] small').forEach((s) => {
+      s.textContent = competing ? 'tävla – samma fart för alla, tiden på topplistan' : SkiingMode.FREE.description;
+    });
+    topplistaBox.hidden = !competing;
+    if (competing) showTopplista(id);
+  }
+
+  /** The topplista of a course (Dagens bana, or a course one competes on) under its map, with Kolla om. */
   async function showTopplista(id) {
     topplistaBox.innerHTML = `<h3>🏆 Topplista</h3><p class="muted">Hämtar tiderna …</p>`;
     let rows;
@@ -435,10 +477,10 @@ async function showCourses(kind) {
     try {
       [rows, wins] = await Promise.all([topplista(id), dailyWins().catch(() => new Map())]);
     } catch (e) {
-      if (chosen.made === id) topplistaBox.innerHTML = `<h3>🏆 Topplista</h3><p class="muted">${escapeHtml(e.message)}</p>`;
+      if ((chosen.made ?? chosen.courseId) === id) topplistaBox.innerHTML = `<h3>🏆 Topplista</h3><p class="muted">${escapeHtml(e.message)}</p>`;
       return;
     }
-    if (chosen.made !== id) return;
+    if ((chosen.made ?? chosen.courseId) !== id) return;
     const me = currentPlayer();
     // 🏆 One for each Dagens bana won: the fastest time when the day was over.
     const trophies = (userId) => (wins.has(userId) ? ` <span class="trophies" title="Vunna dagens banor">🏆${
@@ -447,7 +489,9 @@ async function showCourses(kind) {
     topplistaBox.innerHTML = `
       <div class="topplista-head"><h3>🏆 Topplista</h3>
         <button class="btn small-button" data-account>${me ? `👤 ${escapeHtml(me.username)}` : '👤 Logga in'}</button></div>
-      <p class="muted">Fri åkning, samma bana och samma fart för alla. Den snabbaste när dagen är slut vinner en 🏆.
+      <p class="muted">${isTopplistaCourse(id)
+        ? 'Fri åkning, samma bana och samma fart för alla. Den snabbaste när dagen är slut vinner en 🏆.'
+        : 'Tävla: fri åkning med samma fart för alla. Ditt bästa på banan kommer med.'}
         ${me ? '' : 'Logga in för att synas för andra.'}</p>
       ${rows.length ? `<ol class="topplista">${rows.map((r, i) => `
         <li class="${r.mine ? 'mine' : ''} ${r.friend ? 'friend' : ''}"><span class="place">${i + 1}.</span>
@@ -455,7 +499,7 @@ async function showCourses(kind) {
           <span class="time">${formatTime(r.seconds)}</span>
           <span class="behind">${i ? '+' + formatTime(r.seconds - rows[0].seconds) : ''}</span></li>`).join('')}</ol>
         <button class="btn primary" data-replay>▶ Kolla om – allas snabbaste</button>`
-        : '<p>Ingen har kört dagens bana än. Bli först!</p>'}
+        : `<p>Ingen har kört ${isTopplistaCourse(id) ? 'dagens bana' : 'banan i tävlingsläget'} än. Bli först!</p>`}
       ${champions.length ? `<h3 class="champions-head">Flest vunna dagens banor</h3><ol class="topplista champions">${
         champions.slice(0, 10).map(([userId, w], i) => `
         <li class="${userId === me?.id ? 'mine' : ''}"><span class="place">${i + 1}.</span>
@@ -490,7 +534,9 @@ async function showCourses(kind) {
       </button>`).join('');
     area.classList.add('modes');
     area.querySelectorAll('[data-start]').forEach((button) => button.addEventListener('click', () => {
-      if (chosen.made ?? chosen.courseId) play(chosen.made ?? chosen.courseId, SkiingMode[button.dataset.start], null, () => showCourses('solo'));
+      const id = chosen.made ?? chosen.courseId;
+      // Tävla is only on a real course (not Dagens bana, which always is one, nor a new course on chance).
+      if (id) play(id, SkiingMode[button.dataset.start], null, () => showCourses('solo'), chosen.compete && !chosen.made);
     }));
   }
 
@@ -656,7 +702,11 @@ function fill(element, children) {
 
 // ---------------------------------------------------------------- the race
 
-async function play(courseId, mode, ergBoost, back) {
+/**
+ * One player's race. Dagens bana, and a course one competes on (Tävla), go on a topplista: skied freely at the
+ * same speed for everyone, the time saved at the finish if it is the player's best.
+ */
+async function play(courseId, mode, ergBoost, back, compete = false) {
   show('<main class="loading"><div>Läser in kartan …</div><div class="spinner"></div></main>');
   let course;
   try {
@@ -675,11 +725,12 @@ async function play(courseId, mode, ergBoost, back) {
     }
     mode = SkiingMode.FREE;
   }
-  const options = isTopplistaCourse(courseId) ? {
+  if (compete) mode = SkiingMode.FREE;
+  const options = isTopplistaCourse(courseId) || compete ? {
     competition: true,
     // The standard speed of the races against others (DEFAULT_SETTINGS).
     speedFactor: GAME_SPEEDS[DEFAULT_SETTINGS.speed].factor,
-    onFinish: (run) => saveDailyRun(course, run),
+    onFinish: (run) => (compete ? saveRun(courseId, run) : saveDailyRun(course, run)),
     resultLink: { label: '🏆 Se topplistan', action: back },
   } : {};
   stopCurrent = startRace(app, course, mode, ergBoost, back, options);

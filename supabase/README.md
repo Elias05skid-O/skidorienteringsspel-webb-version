@@ -37,6 +37,11 @@ bara ens eget bästa på den egna enheten.
 Kör `dagens.sql` en gång på samma sätt. Den rättar också Dagens bana 2026-12-22, som spelarna fick i olika
 versioner.
 
+## Tävla på alla banor
+
+Kör `tavla.sql` efter `dagens.sql`. Då tar servern emot tider också från *Tävla* i *Spela själv*: en
+topplista för varje riktig bana (samma tabell `best_runs`, med banans id).
+
 ## Lägga till inbjudningarna i ett projekt som redan finns
 
 Har du redan kört `schema.sql` innan inbjudningarna fanns: kör `inbjudningar.sql` en gång på samma sätt

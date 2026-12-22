@@ -230,8 +230,9 @@ revoke all on function public.pin_daily(text, text, jsonb, integer[]) from publi
 grant execute on function public.pin_daily(text, text, jsonb, integer[]) to anon, authenticated;
 
 -- ---------------------------------------------------------------- times only on the kept course
--- A finished race on Dagens bana: kept if it is the player's best there, and only if it was skied on the course
--- kept above (p_controls the same). Returns the place. The older submit_run without the controls is removed,
+-- A finished race for a topplista (Dagens bana, or Tävla on a real course; see tavla.sql): kept if it is the
+-- player's best there, and on Dagens bana only if it was skied on the course kept above (p_controls the same).
+-- Returns the place. The older submit_run without the controls is removed,
 -- so an old version of the game, which may have laid another course, cannot send times.
 drop function if exists public.submit_run(text, real, real[], integer[]);
 create or replace function public.submit_run(p_course text, p_seconds real, p_splits real[], p_route integer[],
@@ -242,11 +243,14 @@ declare
   me uuid := auth.uid();
 begin
   if me is null then raise exception 'not logged in'; end if;
-  if p_course !~ '^dagens-(sprint|medel|lang)-\d{4}-\d{2}-\d{2}$' then raise exception 'not a topplista course'; end if;
-  if not exists (select 1 from public.daily_courses where course_id = p_course and controls = p_controls) then
-    raise exception 'other course';
+  if p_course ~ '^dagens-(sprint|medel|lang)-\d{4}-\d{2}-\d{2}$' then
+    if not exists (select 1 from public.daily_courses where course_id = p_course and controls = p_controls) then
+      raise exception 'other course';
+    end if;
+  elsif p_course ~ '^(dagens|slump)-' or p_course !~ '^[a-z0-9-]{5,100}$' then
+    raise exception 'not a topplista course';
   end if;
-  if p_seconds < 60 or p_seconds > 6 * 3600 then raise exception 'odd time'; end if;
+  if p_seconds < 30 or p_seconds > 6 * 3600 then raise exception 'odd time'; end if;
   if coalesce(array_length(p_route, 1), 0) > 100000 or coalesce(array_length(p_splits, 1), 0) > 60 then
     raise exception 'too long';
   end if;
