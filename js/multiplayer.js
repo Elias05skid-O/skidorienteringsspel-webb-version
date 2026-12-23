@@ -15,6 +15,7 @@ import { saveDailyRun, currentPlayer } from './topplista.js';
 
 /** What the controller does in the race. */
 export const CONTROLLER_HELP = ['Vänster spak: åkriktning', 'Höger spak: vrid kartan', 'RT: gas  ·  LT: broms',
+  'LB: zooma ut  ·  RB: zooma in',
   'A: boost (laddas upp)', 'Y: smit förbi en motionär (precis innan krocken)', '☰: meny'];
 
 const COUNTDOWN_SECONDS = 3;

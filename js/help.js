@@ -40,7 +40,7 @@ const TOPICS = [
       <p>Styr med <b>spaken nere till vänster</b>: ju längre ut, desto fortare. Nyp med två fingrar för att zooma.</p>
       <h4>Xbox-kontroll</h4>
       <p>Vänster spak styr, höger spak vrider kartan, <b>RT</b> är gas och <b>LT</b> broms. <b>A</b> ger boost,
-      <b>X</b> använder en pryl och <b>Y</b> knuffar eller snor. ☰ öppnar menyn.</p>
+      <b>X</b> använder en pryl och <b>Y</b> knuffar eller snor. <b>LB</b> zoomar ut och <b>RB</b> in. ☰ öppnar menyn.</p>
       <h4>Spårhjälp</h4>
       <p>Styr du ungefär längs ett spår följer åkaren spåret av sig själv, runt kurvor också. På
       <b>bredspåren</b> är hjälpen extra stark. Styr tydligt åt ett annat håll för att lämna spåret.</p>`,
@@ -78,7 +78,7 @@ const TOPICS = [
       <p><b>🚣 SkiErg</b> – anslut en SkiErg med Bluetooth, så åker du på kartan när du drar. Vägen i nästa
       korsning väljer du med tangenterna, skärmen eller en <b>Xbox-kontroll</b>: höger spak åt höger = höger,
       åt vänster = vänster, nedåt = vänd (uppåt = rakt fram), eller knapparna <b>Y</b> höger, <b>A</b> vänster,
-      <b>B</b> vänd (<b>X</b> rakt fram). Tryck på en knapp på kontrollen en gång så hittar spelet den.
+      <b>B</b> vänd (<b>X</b> rakt fram). <b>LB</b> zoomar ut och <b>RB</b> in. Tryck på en knapp på kontrollen en gång så hittar spelet den.
       Där två vägar går åt samma håll (som i ett K) tar ett dubbeltryck åt vänster eller höger den inre av
       dem; rakt fram tar alltid den rakaste vägen. Kameran visar sträckan du åker så stort som möjligt, alltid med kontrollen
       och en väg dit längs spåren i bild (zoomar ut om vägen går långt runt). När inga korsningar är kvar

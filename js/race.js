@@ -107,6 +107,8 @@ const ERG_MIN_ZOOM = 0.02;
 const ERG_AHEAD_SECONDS = 0.6;
 /** … and keeps the control and the way there at least this far (screen pixels) in from the free part's edges. */
 const KEEP_IN = 6;
+/** How fast LB / RB zoom while held: about 3.3 times in or out per second. */
+const PAD_ZOOM_SPEED = 1.2;
 /** How quickly the camera follows: moving, zooming, and turning to a new leg (the player's own zoom is at once). */
 const CAMERA_SECONDS = 0.25;
 const ZOOM_SECONDS = 0.3;
@@ -689,7 +691,7 @@ class Race {
    * straight on; or the buttons Y = right, A = left, B = turn round, X = straight on. Each push or press counts
    * once. Any controller connected may be used.
    */
-  readTrailPad() {
+  readTrailPad(realSeconds) {
     const pads = readPads();
     const before = this.padsBefore ?? new Map();
     const now1 = new Map();
@@ -699,7 +701,7 @@ class Race {
       const last = before.get(p.index);
       // Newly found (the browser shows a controller after its first press): that press only finds it.
       if (!last) {
-        this.showMessage(`🎮 ${p.name} ansluten – höger spak eller Y höger · A vänster · B vänd`, 4);
+        this.showMessage(`🎮 ${p.name} ansluten – höger spak eller Y höger · A vänster · B vänd · LB/RB zoom`, 4);
         now1.set(p.index, { stick: Math.hypot(p.rightX, p.rightY) >= RELEASE ? 'held' : null, pressed: p.pressed });
         continue;
       }
@@ -714,6 +716,7 @@ class Race {
         choice = stick;
       }
       const pressed = (button) => p.pressed.has(button) && !last.pressed.has(button);
+      this.zoomWithPad(p, realSeconds);
       if (pressed(Button.Y)) choice = 'right';
       if (pressed(Button.A)) choice = 'left';
       if (pressed(Button.B)) choice = 'down';
@@ -729,6 +732,12 @@ class Race {
       now1.set(p.index, { stick, pressed: p.pressed });
     }
     this.padsBefore = now1;
+  }
+
+  /** LB held zooms out and RB zooms in, as the scroll wheel does. */
+  zoomWithPad(p, realSeconds) {
+    const way = (p.pressed.has(Button.RIGHT_BUMPER) ? 1 : 0) - (p.pressed.has(Button.LEFT_BUMPER) ? 1 : 0);
+    if (way !== 0) this.userZoom = clamp(this.userZoom * Math.exp(way * PAD_ZOOM_SPEED * realSeconds), 0.3, 4);
   }
 
   directionPressed(dx, dy) {
@@ -823,7 +832,8 @@ class Race {
     const found = free ? this.course.freeSkiingAt(at.x, at.y) : this.course.trailAt(at.x, at.y);
     const trail = this.options.trailOverride ? this.options.trailOverride(at, found) : found;
     let grade;
-    if (!this.player && this.mode === SkiingMode.TRAILS) this.readTrailPad();
+    if (!this.player && this.mode === SkiingMode.TRAILS) this.readTrailPad(realSeconds);
+    if (this.player?.pad.pad) this.zoomWithPad(this.player.pad.pad, realSeconds);
     if (this.player) grade = this.skiWithPad(at, trail, seconds, realSeconds);
     else if (this.erg) grade = this.skiWithErg(at, seconds, t);
     else if (this.mode === SkiingMode.TRAILS) grade = this.skiAlongTrail(at, trail, seconds);
@@ -1222,7 +1232,7 @@ class Race {
       const keys = touch
         ? 'Tryck vänster / höger del av skärmen för väg i nästa korsning  ·  övre = rakt fram  ·  nedre = vänd'
         : 'A / ← vänster och D / → höger i nästa korsning  ·  W / ↑ rakt fram  ·  S / ↓ vänd  ·  R börja om';
-      const pad = '  ·  🎮 Xbox: höger spak, eller Y höger · A vänster · B vänd'
+      const pad = '  ·  🎮 Xbox: höger spak, eller Y höger · A vänster · B vänd · LB/RB zoom'
         + (this.fullscreenButton && !touch ? '  ·  F helskärm' : '');
       const pull = touch ? 'Drag-knappen' : 'mellanslag';
       this.help = connected
