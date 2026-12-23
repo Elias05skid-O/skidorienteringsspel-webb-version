@@ -82,8 +82,8 @@ export class ErgAverage {
 }
 
 /** How much faster than the pulling the skier goes on the map. As ErgSettings.java. */
-/** The SkiErg boosts to choose between, in percent: 0, 5, 10 ... 300 (four times as fast), as in ErgSettings.java. */
-export const BOOST_STEPS = Array.from({ length: 61 }, (_, i) => i * 5);
+/** The SkiErg boosts to choose between, in percent: 0, 5, 10 ... 500 (six times as fast). The Mac game goes to 300. */
+export const BOOST_STEPS = Array.from({ length: 101 }, (_, i) => i * 5);
 
 export function describeBoost(percent) {
   const onMap = (500 / 120) * (1 + percent / 100);

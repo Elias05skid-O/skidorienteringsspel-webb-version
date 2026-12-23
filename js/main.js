@@ -622,7 +622,7 @@ async function showCourses(kind) {
         <b>Fart på kartan</b>
         <div class="muted boost-text"></div>
         <input type="range" min="0" max="${BOOST_STEPS.length - 1}" step="1">
-        <div class="boost-labels"><span>Verklig</span><span>+100 %</span><span>+200 %</span><span>+300 %</span></div>
+        <div class="boost-labels"><span>Verklig</span><span>+100 %</span><span>+200 %</span><span>+300 %</span><span>+400 %</span><span>+500 %</span></div>
       </div>
       <div class="erg-pad muted"></div>
       ${canFullscreen() && !openedAsApp() ? '<button class="btn" data-erg="fullscreen">⛶ Helskärm</button>' : ''}
