@@ -7,7 +7,7 @@
 /** True on the test version; on a computer also with ?testversion in the address. */
 export const IS_TEST = /-test\//.test(location.pathname) || /[?&]testversion\b/.test(location.search);
 
-/** Shows that this is the test version: a reddish background, a tag in the corner and "TEST" in the tab's title. */
+/** Shows that this is the test version: a reddish background, a tag in the corner with the test version's number and "TEST" in the tab's title. */
 export function markTestSite() {
   if (!IS_TEST) return;
   document.documentElement.classList.add('test-site');
@@ -18,4 +18,9 @@ export function markTestSite() {
   tag.textContent = 'TESTVERSION';
   tag.title = 'Testversionen: tider sparas inte på topplistan, och dagens bana låses inte på servern.';
   document.body.append(tag);
+  // Which test version this is, so it shows when the site has been updated (written by the test branch's
+  // pre-commit hook). Read past the cache, as the page itself may be newer than a cached copy.
+  fetch('test-version.json', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).then((v) => {
+    if (v?.version) tag.textContent = `TESTVERSION ${v.version}  ·  ${v.datum}`;
+  }).catch(() => {});
 }
