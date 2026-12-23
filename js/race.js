@@ -846,7 +846,7 @@ class Race {
     if (!this.player && this.mode === SkiingMode.TRAILS) this.readTrailPad(realSeconds);
     if (this.player?.pad.pad) this.zoomWithPad(this.player.pad.pad, realSeconds);
     if (this.player) grade = this.skiWithPad(at, trail, seconds, realSeconds);
-    else if (this.erg) grade = this.skiWithErg(at, seconds, t);
+    else if (this.erg) grade = this.skiWithErg(at, trail, seconds, t);
     else if (this.mode === SkiingMode.TRAILS) grade = this.skiAlongTrail(at, trail, seconds);
     else grade = this.skiFreely(at, trail, seconds);
     if (this.started && !this.finished) {
@@ -1110,7 +1110,19 @@ class Race {
     return grade;
   }
 
-  skiWithErg(at, seconds, t) {
+  /**
+   * With the SkiErg: what the SkiErg shows is double poling on a narrow trail on the flat. The map gives that
+   * speed on a narrow trail on the flat, more on a wide trail and downhill, less uphill, as the course's speeds
+   * from GPX tracks say (Course.speedKmh): the same share as for everyone skiing the course.
+   */
+  ergTerrain(trail, grade) {
+    const narrow = this.course.speedKmh(TrailType.NARROW, 0);
+    const ground = trail === TrailType.WIDE ? TrailType.WIDE : TrailType.NARROW;
+    const factor = this.course.speedKmh(ground, Number.isNaN(grade) ? 0 : grade) / narrow;
+    return Number.isFinite(factor) && factor > 0 ? factor : 1;
+  }
+
+  skiWithErg(at, trail, seconds, t) {
     if (this.ergConnected()) {
       this.ergReading = this.ergAverage.add(t, bluetooth.reading());
     } else {
@@ -1121,7 +1133,10 @@ class Race {
       this.started = true;
       this.going = true;
     }
-    const kmh = this.ergReading.metersPerSecond * this.erg.factor * 3.6;
+    const grade = this.gradeAt(at, Math.sin(this.trailHeading), -Math.cos(this.trailHeading));
+    this.ergGround = { wide: trail === TrailType.WIDE, grade: Number.isNaN(grade) ? 0 : grade };
+    this.ergTerrainFactor = this.ergTerrain(trail, grade);
+    const kmh = this.ergReading.metersPerSecond * this.erg.factor * this.ergTerrainFactor * 3.6;
     return this.followTrail(at, seconds, this.skier.holdSpeed(kmh, seconds, this.course.metersPerPixel));
   }
 
@@ -1289,8 +1304,12 @@ class Race {
     const r = this.ergReading;
     const rate = r.strokesPerMinute > 0 ? ` · ${Math.round(r.strokesPerMinute)} drag/min` : '';
     const boost = this.erg.boost === 0 ? '' : ` (+${this.erg.boost} %)`;
+    const ground = this.ergGround;
+    const slope = !ground || Math.abs(ground.grade) < 1.5 ? ''
+      : ` · ${Math.round(Math.abs(ground.grade))} % ${ground.grade > 0 ? 'uppför' : 'nedför'}`;
+    const where = ground ? ` · ${ground.wide ? 'bredspår' : 'smalspår'}${slope}` : '';
     return [(real ? 'SkiErg ' : 'Ingen SkiErg – drag ') + paceText(r.metersPerSecond) + ' /500 m' + rate,
-      'På kartan ' + paceText(r.metersPerSecond * this.erg.factor) + ' /500 m' + boost];
+      'På kartan ' + paceText(r.metersPerSecond * this.erg.factor * (this.ergTerrainFactor ?? 1)) + ' /500 m' + boost + where];
   }
 
   // ---------------------------------------------------------------- drawing

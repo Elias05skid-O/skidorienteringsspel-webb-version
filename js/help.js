@@ -75,7 +75,9 @@ const TOPICS = [
       om ni vill ha prylar.</p>
       <p><b>📱 Spela på distans</b> – var och en på sin telefon eller dator. En skapar ett rum och de andra
       går med med rumskoden.</p>
-      <p><b>🚣 SkiErg</b> – anslut en SkiErg med Bluetooth, så åker du på kartan när du drar. Vägen i nästa
+      <p><b>🚣 SkiErg</b> – anslut en SkiErg med Bluetooth, så åker du på kartan när du drar. Farten på SkiErgen är
+      stakning på smalspår på plan mark; på bredspår går det fortare (ungefär 20–30 %), och uppför långsammare
+      och nedför fortare, efter banans fart från GPX-spår. Vägen i nästa
       korsning väljer du med tangenterna, skärmen eller en <b>Xbox-kontroll</b>: höger spak åt höger = höger,
       åt vänster = vänster, nedåt = vänd (uppåt = rakt fram), eller knapparna <b>Y</b> höger, <b>A</b> vänster,
       <b>B</b> vänd (<b>X</b> rakt fram). <b>LB</b> zoomar ut och <b>RB</b> in. Tryck på en knapp på kontrollen en gång så hittar spelet den.
