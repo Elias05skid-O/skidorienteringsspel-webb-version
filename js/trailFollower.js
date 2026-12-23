@@ -20,7 +20,8 @@ const WAY_OUT_FROM = 6;
 const WAY_OUT_TO = 24;
 /** ...if those points are at least this far apart. */
 const WAY_OUT_LEAST = 8;
-const HEADING_LENGTH = 5;
+/** The way the trail goes is measured from this far back to this far ahead (pixels; see here). */
+const HEADING_LENGTH = 14;
 /** How far along to look to tell which of two trails leaving in the same direction is the left one. */
 const LATER_LENGTH = 30;
 /**
@@ -68,6 +69,7 @@ export class TrailFollower {
     const place = this.graph.nearest(at);
     this.stopped = Stop.NONE;
     this.route = [];
+    this.behind = [];
     if (place === null) {
       this.edge = -1;
       return null;
@@ -117,6 +119,7 @@ export class TrailFollower {
   }
 
   turnAround() {
+    this.behind = [];
     if (this.edge >= 0) {
       this.forward = !this.forward;
       this.along = this.graph.edge(this.edge).length - this.along;
@@ -159,16 +162,62 @@ export class TrailFollower {
     return this.here(Stop.NONE);
   }
 
+  /**
+   * Where the skier is and the way the trail goes there: from where the skier was a little way back to where
+   * the trail goes a little way ahead, past nodes and into the next trail chosen. The trail lines go from pixel
+   * to pixel in small steps; measured over a short piece, the way would shake back and forth.
+   */
   here(stop) {
     const e = this.graph.edge(this.edge);
     const position = this.pointOnEdge(this.along);
-    let ahead = this.pointOnEdge(Math.min(e.length, this.along + HEADING_LENGTH));
-    let behind = this.pointOnEdge(Math.max(0, this.along - HEADING_LENGTH));
-    if (dist(ahead, behind) < 0.5) {
-      behind = this.pointOnEdge(0);
-      ahead = this.pointOnEdge(e.length);
-    }
+    this.remember(position);
+    const ahead = this.pointAhead(HEADING_LENGTH);
+    let behind = this.pointBehind(position, HEADING_LENGTH);
+    if (dist(ahead, behind) < 0.5) behind = this.pointOnEdge(0);
+    if (dist(ahead, behind) < 0.5) return { position, heading: headingOf(this.pointOnEdge(0), this.pointOnEdge(e.length)), stop };
     return { position, heading: headingOf(behind, ahead), stop };
+  }
+
+  /** Keeps where the skier has been, for the way the trail goes (see here). */
+  remember(position) {
+    if (!this.behind) this.behind = [];
+    const last = this.behind[this.behind.length - 1];
+    if (last && dist(last, position) < 0.5) return;
+    this.behind.push({ x: position.x, y: position.y });
+    if (this.behind.length > 4 * HEADING_LENGTH) this.behind.shift();
+  }
+
+  /** The place the skier passed a distance back, along the way skied; or as far back as is known. */
+  pointBehind(position, length) {
+    let left = length;
+    let at = position;
+    for (let i = this.behind.length - 1; i >= 0; i--) {
+      const d = dist(at, this.behind[i]);
+      if (d >= left) {
+        const k = left / d;
+        return { x: at.x + (this.behind[i].x - at.x) * k, y: at.y + (this.behind[i].y - at.y) * k };
+      }
+      left -= d;
+      at = this.behind[i];
+    }
+    const own = this.pointOnEdge(Math.max(0, this.along - length));
+    return dist(own, position) > dist(at, position) ? own : at;
+  }
+
+  /** The place a distance ahead along the trail: on this edge, then on the trails already chosen. */
+  pointAhead(length) {
+    const e = this.graph.edge(this.edge);
+    let left = length - (e.length - this.along);
+    if (left <= 0) return this.pointOnEdge(this.along + length);
+    for (const next of this.route) {
+      const n = this.graph.edge(next.edge);
+      if (left <= n.length) return n.pointAt(next.forward ? left : n.length - left);
+      left -= n.length;
+    }
+    const last = this.route[this.route.length - 1];
+    if (!last) return this.pointOnEdge(e.length);
+    const n = this.graph.edge(last.edge);
+    return n.pointAt(last.forward ? n.length : 0);
   }
 
   pointOnEdge(distance) {
