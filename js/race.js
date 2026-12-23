@@ -36,6 +36,17 @@ export const SkiingMode = {
 const ARROW_SMOOTH_SECONDS = 0.18;
 /** A turn sharper than this (radians, as turning back) is shown at once. */
 const ARROW_SNAP = 2.4;
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+/** The heading from one point to another, as the skier's: 0 is up (north), clockwise. */
+const headingOf = (from, to) => Math.atan2(to.x - from.x, from.y - to.y);
+/** On a trail skiing freely, the arrow shows the way skied over this many pixels back (see headingOnTrail)... */
+const PATH_LENGTH = 10;
+/** ...if the heading over a little while is no more than this far from it (radians); else the player is leaving the trail. */
+const PATH_FOLLOWS = 1.0;
+/** The time constant (s) of the heading over a little while that the way skied is compared with. */
+const STEADY_SECONDS = 0.3;
+/** A move longer than this (pixels) in one frame is a jump (starting over): the way skied begins anew. */
+const PATH_JUMP = 20;
 const TEMPOS = [1, 2, 4, 8, 16];
 /** Sprints go this much faster than the speeds from the GPX tracks give, in every mode. */
 export const SPRINT_SPEED = 1.05;
@@ -850,7 +861,7 @@ class Race {
           splits: [...this.progress.punchTimes], route: this.route }) ?? null;
       }
     }
-    this.turnShownHeading(realSeconds);
+    this.turnShownHeading(realSeconds, trail);
     this.botSeconds += seconds;
     if (this.bots && this.started && !this.finished && !this.isHeldStill()) {
       this.watchBots(t);
@@ -1340,8 +1351,8 @@ class Race {
    * trail's line from pixel to pixel, and the help that keeps one on the trail nudges it this way and that, so
    * drawn as it is the arrow would shake back and forth. Turning back (more than ARROW_SNAP) shows at once.
    */
-  turnShownHeading(realSeconds) {
-    const target = this.skier.heading;
+  turnShownHeading(realSeconds, trail) {
+    const target = this.headingOnTrail(trail, realSeconds) ?? this.skier.heading;
     if (this.shownHeading == null || !Number.isFinite(this.shownHeading)) {
       this.shownHeading = target;
       return;
@@ -1349,6 +1360,42 @@ class Race {
     const diff = angleBetween(this.shownHeading, target);
     const share = Math.abs(diff) > ARROW_SNAP ? 1 : 1 - Math.exp(-realSeconds / ARROW_SMOOTH_SECONDS);
     this.shownHeading += diff * share;
+  }
+
+  /**
+   * Skiing freely (one may cut across) but on a trail, the help that keeps one on it nudges the heading this
+   * way and that from pixel to pixel: there the arrow shows the way skied over the last piece of trail
+   * instead, as where the trails are followed. Not when the player steers clearly another way (leaving the
+   * trail, or turning back), nor off the trails: then the arrow shows the heading as before. The heading
+   * itself shakes too much to tell that from one frame: it is compared over a little while.
+   */
+  headingOnTrail(trail, realSeconds) {
+    const heading = this.skier.heading;
+    if (this.steadyHeading == null) this.steadyHeading = heading;
+    this.steadyHeading += angleBetween(this.steadyHeading, heading) * (1 - Math.exp(-realSeconds / STEADY_SECONDS));
+    const at = this.skier.position;
+    const path = this.pathBehind ?? (this.pathBehind = []);
+    const last = path[path.length - 1];
+    if (last && dist(last, at) > PATH_JUMP) path.length = 0;
+    if (!last || dist(last, at) >= 0.5) path.push({ x: at.x, y: at.y });
+    if (path.length > 6 * PATH_LENGTH) path.shift();
+    const free = this.player || (!this.erg && this.mode !== SkiingMode.TRAILS);
+    if (!free || trail === TrailType.NONE || this.clickTarget) return null;
+    let left = PATH_LENGTH;
+    let from = at;
+    for (let i = path.length - 1; i >= 0 && left > 0; i--) {
+      left -= dist(from, path[i]);
+      from = path[i];
+    }
+    if (left > 0) return null;
+    const skied = headingOf(from, at);
+    if (Math.abs(angleBetween(skied, heading)) > ARROW_SNAP) {
+      // Turned back: the way skied begins anew.
+      path.length = 0;
+      this.steadyHeading = heading;
+      return null;
+    }
+    return Math.abs(angleBetween(skied, this.steadyHeading)) <= PATH_FOLLOWS ? skied : null;
   }
 
   /** From map pixels to the screen (CSS pixels). */
