@@ -1,6 +1,6 @@
 // Loads a course prepared by the Mac game's export (WebExport.java): the map, the trails, the speeds, the
 // heights and the trail network.
-import { TrailGraph } from './trailGraph.js';
+import { TrailGraph, joinUnderSymbol } from './trailGraph.js';
 
 export const TrailType = {
   WIDE: { key: 'wide', name: 'Brett spår' },
@@ -80,6 +80,66 @@ function readTrails(image, width, height) {
   return types;
 }
 
+/** How far out the start triangle is looked for, in meters. */
+const START_SYMBOL_METERS = 40;
+/** How many directions are looked in. */
+const START_RAYS = 48;
+/** How much farther out than the triangle's corners the trails are joined. */
+const START_MARGIN = 1.4;
+/** A triangle with corners farther out than this, in meters, hides no junction. */
+const START_LARGEST_METERS = 22;
+/** The trails are joined at most this far out, in meters. */
+const START_REACH_METERS = 24;
+
+/**
+ * How far out from the start its printed triangle reaches, in map pixels: in each direction the first purple
+ * pixel out from the middle is the triangle's line (the lines to the first control begin at it), and the farthest
+ * of those is a corner. 0 when no triangle is printed (a map with the course taken off).
+ */
+function startSymbolRadius(map, start, metersPerPixel) {
+  if (!map || typeof document === 'undefined') return 0;
+  const reach = Math.max(12, Math.round(START_SYMBOL_METERS / metersPerPixel));
+  const size = 2 * reach + 1;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  g.drawImage(map, Math.round(start.x) - reach, Math.round(start.y) - reach, size, size, 0, 0, size, size);
+  const rgba = g.getImageData(0, 0, size, size).data;
+  // The triangle's line is thin, so mostly blended with what is under it: purple enough (much more blue than
+  // green, more red than green), and a pixel beside counts too, so a ray does not slip through a slanted line.
+  const purpleAt = (x, y) => {
+    if (x < 0 || y < 0 || x >= size || y >= size) return false;
+    const i = (y * size + x) * 4;
+    const r = rgba[i];
+    const gr = rgba[i + 1];
+    const b = rgba[i + 2];
+    return b >= 185 && r >= 100 && b >= gr + 70 && r >= gr + 25;
+  };
+  const purple = (x, y) => purpleAt(x, y) || purpleAt(x + 1, y) || purpleAt(x, y + 1);
+  const hits = [];
+  for (let k = 0; k < START_RAYS; k++) {
+    const angle = (k / START_RAYS) * 2 * Math.PI;
+    for (let r = 1; r <= reach; r++) {
+      const x = Math.round(reach + Math.cos(angle) * r);
+      const y = Math.round(reach + Math.sin(angle) * r);
+      if (purple(x, y)) {
+        hits.push(r);
+        break;
+      }
+    }
+  }
+  // A triangle is seen in most directions; else there is none here (or only a line goes by).
+  if (hits.length < START_RAYS * 0.5) return 0;
+  hits.sort((a, b) => a - b);
+  // The farthest corner, but not a stray hit beyond it: the tenth from the top. A little more, as the trails
+  // often meet right at a corner, where the line to the first control leaves and hides them too.
+  const corner = hits[Math.floor(hits.length * 0.9)];
+  // A large triangle (as on the Norwegian maps) leaves the junction in its middle to be seen: nothing to join.
+  if (corner * metersPerPixel > START_LARGEST_METERS) return 0;
+  return Math.min(corner * START_MARGIN + 2, START_REACH_METERS / metersPerPixel);
+}
+
 export class Course {
   constructor(data, map, trailTypes) {
     this.id = data.id;
@@ -98,7 +158,9 @@ export class Course {
     this.layout.mapExchanges = this.layout.mapExchanges ?? [];
     this.speeds = data.speeds;
     this.elevation = data.elevation;
-    this.graph = new TrailGraph(data.graph);
+    // The trails under the start triangle all meet in its middle, as on the map (see joinUnderSymbol).
+    const startRadius = startSymbolRadius(map, this.layout.start, this.metersPerPixel);
+    this.graph = new TrailGraph(startRadius > 0 ? joinUnderSymbol(data.graph, this.layout.start, startRadius) : data.graph);
     this.map = map;
     /** A sharper copy of the map with more pixels, for zooming in, once it has been loaded; else null. */
     this.detail = null;

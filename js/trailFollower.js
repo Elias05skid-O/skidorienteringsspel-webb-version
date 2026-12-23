@@ -64,6 +64,26 @@ export class TrailFollower {
       return null;
     }
     const e = this.graph.edge(place.edge);
+    // Right on a junction (the start, where the trails under the start triangle meet): the trail out of it
+    // that goes most the way of the heading, not just the first one found there.
+    const atEnd = place.distance <= 0.5 ? e.from : place.distance >= e.length - 0.5 ? e.to : -1;
+    if (atEnd >= 0 && this.graph.edgesAt(atEnd).length > 1) {
+      let best = null;
+      for (const i of this.graph.edgesAt(atEnd)) {
+        for (const fwd of [true, false]) {
+          const edge = this.graph.edge(i);
+          if ((fwd ? edge.from : edge.to) !== atEnd || edge.length < 0.5) continue;
+          const off = Math.abs(angleBetween(heading, this.direction(i, fwd, DIRECTION_LENGTH)));
+          if (best === null || off < best.off) best = { edge: i, forward: fwd, off };
+        }
+      }
+      if (best !== null) {
+        this.edge = best.edge;
+        this.forward = best.forward;
+        this.along = 0;
+        return this.here(Stop.NONE);
+      }
+    }
     const ahead = e.pointAt(Math.min(e.length, place.distance + 3));
     const behind = e.pointAt(Math.max(0, place.distance - 3));
     const forwards = headingOf(behind, ahead);

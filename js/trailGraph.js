@@ -97,3 +97,53 @@ export class TrailGraph {
     return best;
   }
 }
+
+/**
+ * The trail network with every trail that goes in under a printed symbol joined in one junction at its middle.
+ * The start triangle is printed right over the junction where the race starts, and the map reading sees no green
+ * under it: so the trails that meet there were left apart, or two of them were joined to each other past the
+ * junction (Sundsvall SkiO Weekend 2026: the trail straight on from the start went only to the trail on the right).
+ * Each edge is cut where it goes in under the symbol, the bits inside are dropped, and every cut end is joined to
+ * a new node at the middle with a straight stretch, so all the trails meet there, as on the map.
+ * @param data the "graph" of course.json: nodes [[x, y]] and edges [[from, to, [x0, y0, x1, y1, …]]]
+ * @param center the middle of the symbol, in map pixels
+ * @param radius how far out the symbol reaches, in map pixels
+ * @returns data in the same form; the same data when fewer than two trails go in under the symbol
+ */
+export function joinUnderSymbol(data, center, radius) {
+  const inside = (x, y) => Math.hypot(x - center.x, y - center.y) < radius;
+  const nodes = data.nodes.map((n) => [...n]);
+  const edges = [];
+  const cuts = [];
+  const addNode = (x, y) => nodes.push([x, y]) - 1;
+  for (const [from, to, flat] of data.edges) {
+    const points = [];
+    for (let i = 0; i + 1 < flat.length; i += 2) points.push([flat[i], flat[i + 1]]);
+    const under = points.map(([x, y]) => inside(x, y));
+    if (!under.some(Boolean)) {
+      edges.push([from, to, flat]);
+      continue;
+    }
+    // The pieces outside the symbol, each from its own end (or a new node where it was cut) to the other.
+    for (let i = 0; i < points.length;) {
+      if (under[i]) {
+        i++;
+        continue;
+      }
+      let j = i;
+      while (j + 1 < points.length && !under[j + 1]) j++;
+      if (j > i) {
+        const a = i === 0 ? from : addNode(...points[i]);
+        const b = j === points.length - 1 ? to : addNode(...points[j]);
+        if (i !== 0) cuts.push(a);
+        if (j !== points.length - 1) cuts.push(b);
+        edges.push([a, b, points.slice(i, j + 1).flat()]);
+      }
+      i = j + 1;
+    }
+  }
+  if (cuts.length < 2) return data;
+  const hub = addNode(center.x, center.y);
+  for (const c of cuts) edges.push([c, hub, [nodes[c][0], nodes[c][1], center.x, center.y]]);
+  return { nodes, edges };
+}
