@@ -23,6 +23,9 @@ const LATER_LENGTH = 30;
  */
 export const STUB = 14;
 
+/** A start this near a junction, in pixels, starts from the junction: on the trail out of it most ahead. */
+const START_JUNCTION = 6;
+
 export const Turn = {
   NONE: { name: '–' },
   LEFT: { name: 'vänster' },
@@ -64,9 +67,19 @@ export class TrailFollower {
       return null;
     }
     const e = this.graph.edge(place.edge);
-    // Right on a junction (the start, where the trails under the start triangle meet): the trail out of it
-    // that goes most the way of the heading, not just the first one found there.
-    const atEnd = place.distance <= 0.5 ? e.from : place.distance >= e.length - 0.5 ? e.to : -1;
+    // On or right by a junction (the start, where the trails under the start triangle meet): the trail out of it
+    // that goes most the way of the heading, not just the nearest one or the first one found there.
+    let atEnd = place.distance <= 0.5 ? e.from : place.distance >= e.length - 0.5 ? e.to : -1;
+    if (atEnd < 0) {
+      let nearest = START_JUNCTION;
+      this.graph.nodes.forEach((n, i) => {
+        const d = dist(n, at);
+        if (d <= nearest && this.graph.edgesAt(i).length > 2) {
+          nearest = d;
+          atEnd = i;
+        }
+      });
+    }
     if (atEnd >= 0 && this.graph.edgesAt(atEnd).length > 1) {
       let best = null;
       for (const i of this.graph.edgesAt(atEnd)) {
