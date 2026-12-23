@@ -246,6 +246,8 @@ export async function loadGenerated(id) {
         base = await loadCourse(baseInfo.id);
       }
       if (pin) layout = layoutFrom(base, pin.controls.map(([x, y]) => ({ x, y })), pin.exchanges ?? []);
+      // The test version does not lay the day's course on the server (pinDaily): its own is off the topplista.
+      else shared = false;
     } catch (e) {
       // No answer at all: laid here. An answer with an error (the server not set up for it yet): laid here too.
       if (!e.status) shared = false;

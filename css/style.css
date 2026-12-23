@@ -815,3 +815,7 @@ h1, h2, h3 { margin: 0; }
 .coming-later { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 2px dashed var(--border, #c9d6e3);
   border-radius: 12px; color: var(--muted, #6b7b8c); text-align: center; }
 .coming-later b { color: var(--title); }
+/* The test version (site.js) */
+.test-site-tag { position: fixed; left: 8px; bottom: 8px; z-index: 200; padding: 3px 8px; border-radius: 6px;
+  background: #d93025; color: #fff; font: 800 11px/1.4 system-ui, sans-serif; letter-spacing: .08em; pointer-events: none;
+  opacity: .9; }

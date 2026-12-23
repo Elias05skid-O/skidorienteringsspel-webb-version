@@ -1,5 +1,6 @@
 // The screens of the game: the start screen, the course list, loading, and the race. As in the Mac game.
 import { setupMusic, musicButton } from './music.js';
+import { markTestSite } from './site.js';
 import { DEFAULT_SETTINGS } from './online/protocol.js';
 import { GAME_SPEEDS } from './gameSpeed.js';
 import { MAX_PADS, readPads } from './gamepads.js';
@@ -860,6 +861,7 @@ document.addEventListener('visibilitychange', () => {
 onAccountChange(() => lookForInvites());
 lookForInvites();
 setupMusic();
+markTestSite();
 
 if (isDemo()) console.info('SkiErg-demo: Anslut SkiErg ger en påhittad SkiErg.');
 // A link to a room (?rum=K7MX) opens Spela flera på håll with the code filled in.

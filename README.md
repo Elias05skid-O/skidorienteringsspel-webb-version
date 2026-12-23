@@ -173,6 +173,14 @@ Det gröna rutnätet på kartan (ett stort preparerat område, som vid stadion o
 
 Båda visas efter namnet i topplistorna och hos vännerna, och under *Mina pokaler* i 👤 Konto, med vilka banor man leder. På startskärmen står de med flest av varje.
 
+## Testversionen
+
+Nya saker provas först på testversionen, en egen kopia av spelet på en egen adress (ett eget GitHub-repo med GitHub Pages: https://elias05skid-o.github.io/skidorienteringsspel-test/). Den riktiga sidan uppdateras först när det fungerar.
+
+- Grenen `test` i det här repot är det som provas. Den skickas till testsidan med `git push test test:main`.
+- Fungerar det: in i `main` (`git checkout main && git merge test`) och upp till den riktiga sidan (`git push github main` och `git push origin main`).
+- Testversionen (`js/site.js`, känns igen på adressen, eller `?testversion` lokalt) har samma server som det riktiga spelet och ser samma topplistor, konton och vänner, men den sparar inga tider på topplistan och lägger aldrig ut dagens bana på servern (en bana från en oprövad version skulle bli allas för dagen). Den visar *TESTVERSION* i hörnet och "TEST" i fliken.
+
 ## Musik
 
 Spelet har en egen skön lofi-låt (`js/music.js`), som spelet gör själv med webbläsarens ljud (Web Audio): varma elpianoackord med sjuor, djup bas, mjuka trummor med swing och en enkel melodi med eko, 16 takter i 84 slag i minuten som går runt. Inga ljudfiler, så den är helt egen och laddas direkt. Den börjar vid första trycket (webbläsare spelar inget ljud innan dess). 🎵/🔇 på startskärmen (uppe till vänster) och i banvalet stänger av och sätter på den, liksom M på tangentbordet och *Musik på/av* i ☰-menyn i loppet på mobil. Valet sparas på enheten. På iPhone hörs den inte när ljudlöst-knappen är på.

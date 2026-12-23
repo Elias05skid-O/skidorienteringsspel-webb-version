@@ -1,6 +1,7 @@
 // Accounts, friends and the topplista on Dagens bana. Kept in a Supabase project (onlineConfig.js and
 // supabase/schema.sql), spoken to with plain fetch: its sign-in (auth/v1) and its tables and functions (rest/v1).
 // Without a project, or before signing in, the topplista shows this device's own best time only, kept here.
+import { IS_TEST } from './site.js';
 import { ONLINE } from './onlineConfig.js';
 import { DEFAULT_SETTINGS } from './online/protocol.js';
 
@@ -273,6 +274,7 @@ export async function saveRun(courseId, run, controls = null) {
   const better = !local || run.seconds < local.seconds;
   if (better) keepLocal(courseId, run);
   if (!isOnline()) return better ? 'Ditt bästa på den här banan!' : `Ditt bästa är ${clock(local.seconds)}.`;
+  if (IS_TEST) return 'Testversionen: tiden sparas inte på topplistan.';
   if (!session) return 'Logga in för att komma med på topplistan.';
   let place;
   try {
@@ -330,6 +332,8 @@ export async function dailyPin(courseId) {
 
 /** Keeps a newly laid Dagens bana on the server, unless someone was first: returns the one kept (see dailyPin). */
 export async function pinDaily(courseId, mapId, controls, exchanges) {
+  // The test version never lays Dagens bana for everyone (see site.js): it skis its own, off the topplista.
+  if (IS_TEST) return null;
   const rows = await rpc('pin_daily', { p_course: courseId, p_map: mapId, p_controls: controls,
     p_exchanges: exchanges }, Boolean(session));
   return rows[0] ?? null;
