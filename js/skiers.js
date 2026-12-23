@@ -3,12 +3,9 @@
 // by adding a line here; nothing else needs to change.
 import { makeProfile, STANDARD_PROFILE } from './profile.js';
 
-export const SKIERS = [
-  makeProfile({ id: 'elias', name: 'Elias' }),
-  makeProfile({ id: 'albin', name: 'Albin' }),
-  makeProfile({ id: 'ulf', name: 'Ulf' }),
-  makeProfile({ id: 'sofia', name: 'Sofia' }),
-];
+// None yet: choosing a skier comes later, and Välj spelare says so. A line such as
+// makeProfile({ id: 'ulf', name: 'Ulf', uphill: 1.1, downhill: 0.95 }) brings the choice back.
+export const SKIERS = [];
 
 /** The abilities in the order and with the words shown to the players. */
 const ABILITIES = [['wide', 'brett spår'], ['narrow', 'smalt spår'], ['offTrail', 'utanför spår'],

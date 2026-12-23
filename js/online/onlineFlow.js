@@ -280,7 +280,7 @@ function showRoom(app, nav, room, firstCourse) {
           <div class="muted room-settings">${escapeHtml(settingsText(settings()))}</div>
           <ul class="room-players"></ul>
           <div class="muted room-status"></div>
-          <button class="btn huge choice" data-action="choose">Välj spelare<small>ditt namn och vem du åker som</small></button>
+          <button class="btn huge choice" data-action="choose">Välj spelare<small>ditt namn</small></button>
           <button class="btn" data-action="gadgets">Prylar – vad de gör</button>
           ${room.isHost ? `<button class="btn huge choice" data-action="course">🔁 Byt bana<small>en annan bana, fart eller prylar – alla stannar kvar</small></button>
             <button class="btn primary huge" data-action="start">Starta loppet</button>` : ''}
@@ -433,15 +433,15 @@ function showRoom(app, nav, room, firstCourse) {
           <label class="field"><span>Ditt namn</span>
             <input class="name" maxlength="16" autocomplete="nickname" placeholder="${escapeHtml(ownNumber)}"
               value="${escapeHtml(ownName)}"></label>
-          <div class="muted">Skriver du inget heter du ${escapeHtml(ownNumber)}. Väljer du ingen åkare får du
-            standardfarten.</div>
-          <div class="skier-grid">${choices.map((profile, i) => {
+          <div class="muted">Skriver du inget heter du ${escapeHtml(ownNumber)}.</div>
+          ${SKIERS.length === 0 ? `<div class="coming-later"><b>Välja åkare</b><span>Åkare med egna styrkor att
+            välja mellan – kommer senare</span></div>` : `<div class="skier-grid">${choices.map((profile, i) => {
     const traits = describeSkier(profile);
     const title = i === 0 ? `<span class="own-name">${escapeHtml(room.self?.name ?? ownNumber)}</span>` : escapeHtml(profile.name);
     const about = i === 0 ? 'ingen vald – standardfart överallt'
       : traits.length ? traits.map(escapeHtml).join('<br>') : 'standardfart överallt';
     return `<button class="btn skier" data-skier="${i}"><b>${title}</b><small>${about}</small></button>`;
-  }).join('')}</div>
+  }).join('')}</div>`}
           <button class="btn back-button" data-action="back">← Tillbaka till rummet</button>
         </div>
       </main>`;

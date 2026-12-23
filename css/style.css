@@ -811,3 +811,7 @@ h1, h2, h3 { margin: 0; }
 .start-replay { margin-top: 10px; width: 100%; }
 /* On a phone the 🎵 and account buttons sit above the heading, not over it. */
 @media (max-width: 520px) { .start:has(> .start-music) { padding-top: 64px; } }
+/* Välj spelare: choosing a skier comes later */
+.coming-later { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 2px dashed var(--border, #c9d6e3);
+  border-radius: 12px; color: var(--muted, #6b7b8c); text-align: center; }
+.coming-later b { color: var(--title); }
