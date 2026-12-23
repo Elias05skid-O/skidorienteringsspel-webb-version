@@ -1124,7 +1124,9 @@ class Race {
 
   skiWithErg(at, trail, seconds, t) {
     if (this.ergConnected()) {
-      this.ergReading = this.ergAverage.add(t, bluetooth.reading());
+      // From the distance the speed is an average already, and stops when the pulling stops.
+      const reading = bluetooth.reading();
+      this.ergReading = reading.fromDistance ? reading : this.ergAverage.add(t, reading);
     } else {
       this.ergAverage.clear();
       this.ergReading = this.keyboardErg.read(t);

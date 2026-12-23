@@ -95,7 +95,15 @@ export function describeBoost(percent) {
 
 const DISCOVERY_SERVICE = 'ce060000-43e5-11e4-916c-0800200c9a66';
 const ROWING_SERVICE = 'ce060030-43e5-11e4-916c-0800200c9a66';
+const GENERAL_STATUS = 'ce060031-43e5-11e4-916c-0800200c9a66';
 const ADDITIONAL_STATUS = 'ce060032-43e5-11e4-916c-0800200c9a66';
+/**
+ * The speed is worked out from the distance the monitor has counted, over this many seconds. The monitor's own
+ * speed stays at the last pull's when one stops pulling; the distance stops growing.
+ */
+const DISTANCE_SECONDS = 2.5;
+/** The distance not growing for this long, in seconds: the skier has stopped pulling, and stands still. */
+const STILL_SECONDS = 1.5;
 /** A reading older than this, in seconds, is not shown any more. */
 const READING_SECONDS = 3;
 const RECONNECT_SECONDS = 3;
@@ -117,6 +125,7 @@ class ErgBluetooth {
     this.problem = null;
     this.latest = NO_READING;
     this.latestTime = -Infinity;
+    this.distances = [];
     this.listeners = new Set();
     this.wanted = false;
     this.demoTimer = null;
@@ -146,8 +155,47 @@ class ErgBluetooth {
 
   /** The latest reading, or nothing if there has been none for a while. */
   reading() {
-    return this.state === ErgState.CONNECTED && seconds() - this.latestTime <= READING_SECONDS
-      ? this.latest : NO_READING;
+    const now = seconds();
+    if (this.state !== ErgState.CONNECTED) return NO_READING;
+    const fromDistance = this.speedFromDistance(now);
+    if (fromDistance !== null) return fromDistance;
+    return now - this.latestTime <= READING_SECONDS ? this.latest : NO_READING;
+  }
+
+  /**
+   * The speed over the last seconds from the distance the monitor counts, or null if it sends no distance.
+   * Already an average (fromDistance): it needs no more.
+   */
+  speedFromDistance(now) {
+    const d = this.distances;
+    if (d.length === 0 || now - d[d.length - 1].time > READING_SECONDS) return null;
+    const last = d[d.length - 1];
+    // When the latest distance was first counted: if that was a while ago, the skier has stopped.
+    let reached = d.length - 1;
+    while (reached > 0 && d[reached - 1].distance === last.distance) reached--;
+    if (d.length > 1 && now - d[reached].time > STILL_SECONDS) {
+      return { metersPerSecond: 0, strokesPerMinute: 0, fromDistance: true };
+    }
+    let first = 0;
+    while (first < d.length - 1 && d[first + 1].time <= last.time - DISTANCE_SECONDS) first++;
+    const span = last.time - d[first].time;
+    const speed = span >= 0.4 ? (last.distance - d[first].distance) / span : this.latest.metersPerSecond;
+    const strokes = now - this.latestTime <= READING_SECONDS ? this.latest.strokesPerMinute : 0;
+    return { metersPerSecond: speed < 0.05 ? 0 : speed, strokesPerMinute: strokes, fromDistance: true };
+  }
+
+  /** General status, byte 3–5: the distance in 0.1 m (least significant byte first). */
+  readDistance(value) {
+    if (value.byteLength < 6) return;
+    const distance = (value.getUint8(3) | (value.getUint8(4) << 8) | (value.getUint8(5) << 16)) / 10;
+    const now = seconds();
+    const last = this.distances[this.distances.length - 1];
+    // A new workout starts the distance from 0 again.
+    if (last && distance < last.distance) this.distances = [];
+    this.distances.push({ time: now, distance });
+    while (this.distances.length > 2 && this.distances[1].time < now - DISTANCE_SECONDS - STILL_SECONDS) {
+      this.distances.shift();
+    }
   }
 
   /** Lets the player pick the monitor in the browser's list and connects to it. Call from a click. */
@@ -194,6 +242,14 @@ class ErgBluetooth {
       const status = await service.getCharacteristic(ADDITIONAL_STATUS);
       status.addEventListener('characteristicvaluechanged', (event) => this.read(event.target.value));
       await status.startNotifications();
+      // The distance, for the speed (speedFromDistance). Without it the monitor's own speed is used.
+      try {
+        const general = await service.getCharacteristic(GENERAL_STATUS);
+        general.addEventListener('characteristicvaluechanged', (event) => this.readDistance(event.target.value));
+        await general.startNotifications();
+      } catch (e) {
+        this.distances = [];
+      }
       if (!this.wanted) return;
       this.state = ErgState.CONNECTED;
       this.changed();
@@ -226,6 +282,7 @@ class ErgBluetooth {
 
   disconnect() {
     this.wanted = false;
+    this.distances = [];
     clearInterval(this.demoTimer);
     this.demoTimer = null;
     if (this.device?.gatt?.connected) this.device.gatt.disconnect();
@@ -241,13 +298,21 @@ class ErgBluetooth {
     this.name = 'PM5 430000001 Ski (demo)';
     this.state = ErgState.CONNECTED;
     const startedAt = seconds();
+    let distance = 0;
+    let before = startedAt;
+    let tick = 0;
     this.demoTimer = setInterval(() => {
       const t = seconds() - startedAt;
       const inPull = (t % 1.5) / 1.5;
-      this.read(new DataView(Uint8Array.from((() => {
-        const speed = Math.round((inPull < 0.35 ? 6.2 : 3.1) * 1000);
-        return [0, 0, 0, speed & 255, speed >> 8, 40];
-      })()).buffer));
+      const speed = inPull < 0.35 ? 6.2 : 3.1;
+      this.read(new DataView(Uint8Array.from([0, 0, 0, Math.round(speed * 1000) & 255, Math.round(speed * 1000) >> 8, 40]).buffer));
+      distance += 4.2 * (seconds() - before);
+      before = seconds();
+      // The monitor sends the distance twice a second.
+      if (tick++ % 5 === 0) {
+        const tenths = Math.round(distance * 10);
+        this.readDistance(new DataView(Uint8Array.from([0, 0, 0, tenths & 255, (tenths >> 8) & 255, tenths >> 16]).buffer));
+      }
     }, 100);
     this.changed();
   }
