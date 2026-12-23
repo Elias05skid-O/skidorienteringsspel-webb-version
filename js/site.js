@@ -1,11 +1,11 @@
 // Which copy of the game this is: the real one, or the test version (its own GitHub Pages site,
-// …/skidorienteringsspel-test/, see README "Testversionen"). The test version shares the server with the real
+// …/skidorienteringsspel-webb-version-test/, see README "Testversionen"). The test version shares the server with the real
 // game, so it must not change what everyone sees: it keeps no times on the topplista and never lays Dagens bana
 // on the server (a course laid by an untried version would be everyone's for the day). It reads everything as
 // the real game does, and says on the screen that it is the test version.
 
 /** True on the test version; on a computer also with ?testversion in the address. */
-export const IS_TEST = /skidorienteringsspel-test/.test(location.pathname) || /[?&]testversion\b/.test(location.search);
+export const IS_TEST = /-test\//.test(location.pathname) || /[?&]testversion\b/.test(location.search);
 
 /** Shows that this is the test version: a tag in the corner and "TEST" in the tab's title. */
 export function markTestSite() {

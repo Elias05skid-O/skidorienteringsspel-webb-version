@@ -175,7 +175,7 @@ Båda visas efter namnet i topplistorna och hos vännerna, och under *Mina pokal
 
 ## Testversionen
 
-Nya saker provas först på testversionen, en egen kopia av spelet på en egen adress (ett eget GitHub-repo med GitHub Pages: https://elias05skid-o.github.io/skidorienteringsspel-test/). Den riktiga sidan uppdateras först när det fungerar.
+Nya saker provas först på testversionen, en egen kopia av spelet på en egen adress (ett eget GitHub-repo med GitHub Pages: https://elias05skid-o.github.io/skidorienteringsspel-webb-version-test/). Den riktiga sidan uppdateras först när det fungerar.
 
 - Grenen `test` i det här repot är det som provas. Den skickas till testsidan med `git push test test:main`.
 - Fungerar det: in i `main` (`git checkout main && git merge test`) och upp till den riktiga sidan (`git push github main` och `git push origin main`).
