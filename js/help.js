@@ -50,6 +50,7 @@ const TOPICS = [
     html: `
       <p><b>🎿 Spela själv</b> – välj en tävling, klass och bana. <i>Fri åkning</i>: du genar där du vill.
       <i>Följ spåren</i>: du väljer bara väg i korsningarna (← →, ↑ rakt fram, ↓ vänd) och spelet åker åt dig.
+      Går två vägar åt samma håll tar två tryck åt det hållet den inre av dem.
       Det läget är i <b>beta</b>: spåren läses in från kartan, så i vissa korsningar går det inte att svänga än.
       Välj <b>🏋️ Träna</b> för att ställa in fart och tempo själv, eller <b>🏆 Tävla</b> för att tävla om den
       snabbaste tiden på banan: fri åkning med samma fart för alla, som Dagens bana, och ditt bästa kommer med på
@@ -78,8 +79,8 @@ const TOPICS = [
       korsning väljer du med tangenterna, skärmen eller en <b>Xbox-kontroll</b>: höger spak åt höger = höger,
       åt vänster = vänster, nedåt = vänd (uppåt = rakt fram), eller knapparna <b>Y</b> höger, <b>A</b> vänster,
       <b>B</b> vänd (<b>X</b> rakt fram). Tryck på en knapp på kontrollen en gång så hittar spelet den.
-      I de få korsningarna med fem vägar (två åt samma håll) tar ett dubbeltryck åt vänster eller höger den
-      andra vägen på den sidan. Kameran visar sträckan du åker så stort som möjligt, alltid med kontrollen
+      Där två vägar går åt samma håll (som i ett K) tar ett dubbeltryck åt vänster eller höger den inre av
+      dem; rakt fram tar alltid den rakaste vägen. Kameran visar sträckan du åker så stort som möjligt, alltid med kontrollen
       och en väg dit längs spåren i bild (zoomar ut om vägen går långt runt). När inga korsningar är kvar
       före kontrollen kommer nästa sträcka in också. ⛶ (eller F) ger helskärm. Ligger en kontroll eller
       målet utanför spåren räcker det att åka förbi närmaste ställe på spåren.</p>`,

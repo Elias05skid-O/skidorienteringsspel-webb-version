@@ -14,6 +14,12 @@ const FORK = rad(45);
 const FORK_APART = rad(6);
 const STRAIGHT_ON = rad(50);
 const DIRECTION_LENGTH = 12;
+/** The way out of a junction is measured from this far along the trail (pixels)... */
+const WAY_OUT_FROM = 6;
+/** ...to this far... */
+const WAY_OUT_TO = 24;
+/** ...if those points are at least this far apart. */
+const WAY_OUT_LEAST = 8;
 const HEADING_LENGTH = 5;
 /** How far along to look to tell which of two trails leaving in the same direction is the left one. */
 const LATER_LENGTH = 30;
@@ -180,7 +186,7 @@ export class TrailFollower {
   }
 
   optionsWithin(node, reach) {
-    const arriving = this.direction(this.edge, !this.forward, DIRECTION_LENGTH) + Math.PI;
+    const arriving = this.wayOut(this.edge, !this.forward) + Math.PI;
     const inside = this.junction(node, reach);
     const options = [];
     for (const [from, via] of inside) {
@@ -193,7 +199,7 @@ export class TrailFollower {
         for (const fwd of [true, false]) {
           if ((fwd ? candidate.from : candidate.to) !== from) continue;
           if (e === this.edge && fwd !== this.forward) continue;
-          const leaving = this.direction(e, fwd, DIRECTION_LENGTH);
+          const leaving = this.wayOut(e, fwd);
           const ahead = this.alongTrail(e, fwd, SAME_TRAIL_ALONG)[1];
           const twin = options.some((o) => dist(o.ahead, ahead) <= SAME_TRAIL);
           if (!twin) {
@@ -244,6 +250,18 @@ export class TrailFollower {
     return paths;
   }
 
+  /**
+   * The way a trail leaves a junction: from a little way out to a little further, so the bend the middle line
+   * makes inside a big junction (where wide trails meet, the green is one wide blob) does not count. Where the
+   * trail soon meets the next junction, its first part is all there is.
+   */
+  wayOut(e, fwd) {
+    const near = this.alongTrail(e, fwd, WAY_OUT_FROM)[1];
+    const far = this.alongTrail(e, fwd, WAY_OUT_TO)[1];
+    if (dist(far, near) >= WAY_OUT_LEAST) return headingOf(near, far);
+    return this.direction(e, fwd, DIRECTION_LENGTH);
+  }
+
   direction(e, fwd, length) {
     const [start, end] = this.alongTrail(e, fwd, length);
     if (dist(end, start) < 0.5) return 0;
@@ -282,7 +300,9 @@ export class TrailFollower {
     const rightmost = byRelative[byRelative.length - 1];
     const minAbs = (list) => list.reduce((best, o) => (Math.abs(o.relative) < Math.abs(best.relative) ? o : best));
     const straightest = minAbs(options);
-    const straight = byRelative.length >= 3 ? minAbs(byRelative.slice(1, -1)) : straightest;
+    // Straight on is the trail that goes on most straight, as when no way is chosen: in a junction with two
+    // trails to one side (a K) the middle one in angle may well be a sharp turn.
+    const straight = straightest;
     const waiting = this.stopped === Stop.CHOOSE_WAY;
     const fork = byRelative.length === 2 && Math.abs(leftmost.relative) <= FORK
       && Math.abs(rightmost.relative) <= FORK && rightmost.relative - leftmost.relative >= FORK_APART;
@@ -294,15 +314,16 @@ export class TrailFollower {
     const leftAhead = leftmost !== straightest && Math.abs(leftmost.relative) <= FORK
       && Math.abs(straightest.relative) <= FORK;
     let chosen = null;
-    // Five ways (four out): the trail between the straight one and the outermost on one side is chosen by
-    // pressing that side twice. In other junctions pressing twice is as pressing once.
+    // Two trails to one side: the inner of them (the one next to the outermost) is chosen by pressing that side
+    // twice, also where it is the straightest. Where there is only one trail to that side, pressing twice is as
+    // pressing once.
     let planned = this.planned;
     if (planned === Turn.LEFT2 || planned === Turn.RIGHT2) {
       const left = planned === Turn.LEFT2;
-      const inner = byRelative.length >= 4
-        ? byRelative.filter((o) => o !== straight && o !== leftmost && o !== rightmost
-          && (left ? o.relative < straight.relative : o.relative > straight.relative))[0] : undefined;
-      if (inner) {
+      const n = byRelative.length;
+      const inner = n >= 3 ? (left ? byRelative[1] : byRelative[n - 2]) : undefined;
+      const sameSide = inner && (left ? inner.relative < 0 : inner.relative > 0);
+      if (sameSide) {
         this.planned = Turn.NONE;
         return inner;
       }
