@@ -110,26 +110,26 @@ export function generatedTitle(id) {
 }
 
 /**
- * The race whose map the course is laid on. Today's course goes through the maps in an order shuffled by the
- * day number, so all come before one comes again; the maps of races of the right kind first, and only maps
- * with a trail network large enough for the kind.
+ * The race whose map the course is laid on. Dagens bana goes round the places (the events: each has its own
+ * maps, and the H21 and D21 courses of an event are on the same map), see chooseDailyMap; a new course on
+ * chance takes any map on chance, the right kind of race first, with a trail network large enough for the kind.
  */
 export async function baseCourseOf(id) {
   const p = parseId(id);
-  const all = await allCourses();
   if (p.base) {
+    const all = await allCourses();
     const chosen = all.find((c) => c.id === p.base);
     if (!chosen) throw new Error(`Hittar inte kartan ${p.base}`);
     return chosen;
   }
+  if (p.daily) return chooseDailyMap(p.day, await allEvents());
+  const all = await allCourses();
   const rank = (c) => p.kind.maps.indexOf(c.distance);
   const pool = all.filter((c) => rank(c) >= 0).sort((a, b) => (a.id < b.id ? -1 : 1));
   if (pool.length === 0) throw new Error('Det finns inga kartor att lägga en bana på');
-  const rng = p.daily ? null : random(p.seed);
-  const number = p.daily ? p.day : 0;
-  const order = shuffled(pool.length, random(p.daily ? Math.floor(number / pool.length) * 7919 + p.kind.key.length : p.seed));
-  const first = p.daily ? number % pool.length : Math.floor(rng() * pool.length);
-  // The right kind of race first, then the others, each in the shuffled order from the day's place.
+  const rng = random(p.seed);
+  const order = shuffled(pool.length, random(p.seed));
+  const first = Math.floor(rng() * pool.length);
   const tries = [];
   for (let r = 0; r < p.kind.maps.length; r++) {
     for (let k = 0; k < pool.length; k++) {
@@ -143,11 +143,68 @@ export async function baseCourseOf(id) {
   return tries[0];
 }
 
+/** The day Dagens bana began going round the places (2026-12-24); the days before kept their maps. */
+const PLACES_FROM_DAY = Math.floor(Date.UTC(2026, 11, 24) / DAY_MS);
+/** The place of the day before (2026-12-23, Lugnet in Falun), so it does not come again at once. */
+const PLACE_BEFORE = 'svenska/2026/Svenska cupen #5–#6';
+
+/**
+ * The map of Dagens bana on a day. Each day the place (event) that has waited longest gets it, of those with a map
+ * large enough for the day's kind (trailKm in the catalog), so all places come in turn and none two days running;
+ * places that have waited as long are taken in an order shuffled by the day. At the place the map of the right
+ * kind of race is taken (a sprint map for a sprint), else another of its maps. Worked out day by day from the
+ * first day, so that how long each place has waited is always what was really used.
+ * @param day the day number (days since 1970)
+ * @param events [{ key, courses }] every event with its courses, as allEvents gives them
+ */
+export function chooseDailyMap(day, events) {
+  const places = [...events].sort((a, b) => (a.key < b.key ? -1 : 1));
+  if (places.length === 0) throw new Error('Det finns inga kartor att lägga en bana på');
+  const lastUsed = new Map(places.map((p) => [p.key, -Infinity]));
+  if (lastUsed.has(PLACE_BEFORE)) lastUsed.set(PLACE_BEFORE, PLACES_FROM_DAY - 1);
+  let chosen = null;
+  for (let d = Math.min(day, PLACES_FROM_DAY); d <= day; d++) {
+    const kind = KINDS[dailyKind(new Date(d * DAY_MS).toISOString().slice(0, 10))];
+    const rank = (c) => {
+      const i = kind.maps.indexOf(c.distance);
+      return i < 0 ? kind.maps.length : i;
+    };
+    const mapAt = (place) => [...place.courses].sort((a, b) => rank(a) - rank(b) || (a.id < b.id ? -1 : 1))
+      .find((c) => (c.trailKm ?? Infinity) >= kind.mapKm) ?? null;
+    const shuffle = shuffled(places.length, random(d * 7919 + 101));
+    const tieOrder = new Map(places.map((p, i) => [p.key, shuffle.indexOf(i)]));
+    const fits = places.filter((p) => mapAt(p) && lastUsed.get(p.key) < d - 1);
+    // Every place with a large enough map was there yesterday (only one has): then that one, or else the
+    // largest map anywhere.
+    const pool = fits.length ? fits : places.filter((p) => mapAt(p));
+    let place;
+    if (pool.length) {
+      place = pool.reduce((a, b) => (lastUsed.get(b.key) < lastUsed.get(a.key)
+        || (lastUsed.get(b.key) === lastUsed.get(a.key) && tieOrder.get(b.key) < tieOrder.get(a.key)) ? b : a));
+      chosen = mapAt(place);
+    } else {
+      chosen = places.flatMap((p) => p.courses).sort((a, b) => (b.trailKm ?? 0) - (a.trailKm ?? 0))[0];
+      place = places.find((p) => p.courses.includes(chosen));
+    }
+    lastUsed.set(place.key, d);
+  }
+  return chosen;
+}
+
 /** Every race in the catalog. */
 async function allCourses() {
   const catalog = await loadCatalog();
   return catalog.categories.flatMap((category) => category.years.flatMap((year) => year.events.flatMap(
     (event) => event.classes.flatMap((cls) => cls.courses))));
+}
+
+/** Every event (a place, with its own maps) and its courses, keyed by category, year and title. */
+async function allEvents() {
+  const catalog = await loadCatalog();
+  return catalog.categories.flatMap((category) => category.years.flatMap((year) => year.events.map((event) => ({
+    key: `${category.key}/${year.year}/${event.title}`,
+    courses: event.classes.flatMap((cls) => cls.courses),
+  }))));
 }
 
 /** What to call the map a course is laid on: the race it is from, or for a map with no course its event. */

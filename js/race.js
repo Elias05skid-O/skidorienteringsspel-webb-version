@@ -32,6 +32,10 @@ export const SkiingMode = {
     beta: 'Spåren läses in från kartan, så i vissa korsningar går det inte att svänga än.' },
 };
 
+/** How quickly the drawn arrow turns after the skier's heading (see turnShownHeading): its time constant, s. */
+const ARROW_SMOOTH_SECONDS = 0.18;
+/** A turn sharper than this (radians, as turning back) is shown at once. */
+const ARROW_SNAP = 2.4;
 const TEMPOS = [1, 2, 4, 8, 16];
 /** Sprints go this much faster than the speeds from the GPX tracks give, in every mode. */
 export const SPRINT_SPEED = 1.05;
@@ -749,6 +753,7 @@ class Race {
 
   startOver() {
     this.botSeconds = 0;
+    this.shownHeading = null;
     this.route = [];
     this.finishNote = null;
     this.routeLast = { x: 0, y: 0 };
@@ -835,6 +840,7 @@ class Race {
           splits: [...this.progress.punchTimes], route: this.route }) ?? null;
       }
     }
+    this.turnShownHeading(realSeconds);
     this.botSeconds += seconds;
     if (this.bots && this.started && !this.finished && !this.isHeldStill()) {
       this.watchBots(t);
@@ -1314,8 +1320,25 @@ class Race {
     this.drawOthers(g);
     this.drawTail(g);
     if (this.clickTarget) this.drawMoveTarget(g, this.mapToScreen(this.clickTarget));
-    this.drawArrow(g, this.mapToScreen(this.skier.position), this.skier.heading - this.cameraTurn, this.color);
+    this.drawArrow(g, this.mapToScreen(this.skier.position), (this.shownHeading ?? this.skier.heading) - this.cameraTurn,
+      this.color);
     this.drawPanels();
+  }
+
+  /**
+   * The way the arrow points turns smoothly after the skier's heading. Along a trail the heading follows the
+   * trail's line from pixel to pixel, and the help that keeps one on the trail nudges it this way and that, so
+   * drawn as it is the arrow would shake back and forth. Turning back (more than ARROW_SNAP) shows at once.
+   */
+  turnShownHeading(realSeconds) {
+    const target = this.skier.heading;
+    if (this.shownHeading == null || !Number.isFinite(this.shownHeading)) {
+      this.shownHeading = target;
+      return;
+    }
+    const diff = angleBetween(this.shownHeading, target);
+    const share = Math.abs(diff) > ARROW_SNAP ? 1 : 1 - Math.exp(-realSeconds / ARROW_SMOOTH_SECONDS);
+    this.shownHeading += diff * share;
   }
 
   /** From map pixels to the screen (CSS pixels). */

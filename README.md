@@ -59,7 +59,7 @@ Sista kontrollen väljs först, nära målet, som när en banläggare planerar i
 
 `measureLayout` i `js/dailyCourse.js` mäter en bana som banläggaren ser den: längd, sträckor, vägval, omvägar, svängar, korsningar, sträckor genom andra kontroller, inlopp och hur mycket av kartan som används. Med den har spelets banor jämförts med de riktiga på samma kartor (4 banor per karta). Spelets banor ligger nu nära de riktiga i längd, antal kontroller, sträckornas variation, inlopp och första sträckan, med lite mer vägval och utan korsningar.
 
-Kartan väljs bland tävlingar av samma slag först. Den måste ha ett tillräckligt stort spårnät, och dagens banor går igenom kartorna i en blandad ordning. Den tryckta banan tas bort från kartbilden (`js/eraseWorker.js`). Start och mål är tävlingens.
+Dagens bana går runt platserna (tävlingarna; H21 och D21 är samma karta), se `chooseDailyMap`: varje dag får den plats som väntat längst, av dem med ett tillräckligt stort spårnät för dagens slag (`trailKm` i katalogen, från exporten), så alla platser kommer i tur och ordning och ingen två dagar i rad. På platsen tas kartan från en tävling av samma slag först. Slumpade banor tar en karta på chans, samma slag först. Den tryckta banan tas bort från kartbilden (`js/eraseWorker.js`). Start och mål är tävlingens.
 
 Kontrollerna sätts i spårkorsningar som klarar en hård kontroll, så att ingen kontroll hamnar ute i ingenstans:
 - bara riktiga spår räknas: en bit av spårnätet där under 85 % ligger på spår på kartan (en gissad förbindelse över öppen mark) tas bort
