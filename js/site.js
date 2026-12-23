@@ -7,9 +7,11 @@
 /** True on the test version; on a computer also with ?testversion in the address. */
 export const IS_TEST = /-test\//.test(location.pathname) || /[?&]testversion\b/.test(location.search);
 
-/** Shows that this is the test version: a tag in the corner and "TEST" in the tab's title. */
+/** Shows that this is the test version: a reddish background, a tag in the corner and "TEST" in the tab's title. */
 export function markTestSite() {
   if (!IS_TEST) return;
+  document.documentElement.classList.add('test-site');
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', '#c5221f');
   document.title = `TEST – ${document.title}`;
   const tag = document.createElement('div');
   tag.className = 'test-site-tag';
