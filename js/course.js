@@ -186,7 +186,7 @@ export class Course {
       const g = canvas.getContext('2d', { willReadFrequently: true });
       g.drawImage(this.map, 0, 0);
       this.blocked = blockedWater(g.getImageData(0, 0, this.width, this.height).data, this.width, this.height,
-        this.trailTypes);
+        this.trailTypes, this.graph.edges);
     }
     return this.blocked[iy * this.width + ix] === 1;
   }

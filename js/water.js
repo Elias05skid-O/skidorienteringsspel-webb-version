@@ -7,6 +7,9 @@ const MIN_WATER = 40;
 const MIN_INNER = 6;
 /** This far round blocked water (pixels) is blocked too: its black edge. */
 const EDGE_REACH = 2;
+/** Round a trail over blocked water this much room (pixels) may be skied, so as not to stop at the trail's side. */
+const TRAIL_ROOM = 4;
+
 /** A line through the water (a grid line, a power line, letters) is at most this wide (pixels). */
 const LINE_WIDTH = 5;
 
@@ -37,9 +40,10 @@ function isPurple(r, g, b) {
 
 /**
  * The water that may not be crossed, as a mask over the map's pixels (1 = blocked): the lakes with a black edge,
- * the edge included. Where a trail goes over the water (trailTypes) it may be skied.
+ * the edge included. Where a trail goes over the water (trailTypes, and the trail network's edges, through the
+ * gaps of a dashed trail) it may be skied, with some room on each side.
  */
-export function blockedWater(rgba, width, height, trailTypes, report = null) {
+export function blockedWater(rgba, width, height, trailTypes, edges = [], report = null) {
   const n = width * height;
   const water = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
@@ -129,10 +133,7 @@ export function blockedWater(rgba, width, height, trailTypes, report = null) {
     for (const i of piece) blocked[i] = 1;
     for (const k of around) blocked[k] = 1;
   }
-  // A trail over the water may be skied.
-  for (let i = 0; i < n; i++) {
-    if (blocked[i] && trailTypes[i] !== 0) blocked[i] = 0;
-  }
+  openTrails(blocked, width, height, trailTypes, edges);
   return blocked;
 }
 
@@ -156,4 +157,44 @@ function acrossLine(water, i, x, y, width, height) {
     if (!again) return false;
   }
   return true;
+}
+
+/** Opens the trails over the water: every trail pixel, and the network's edges, with TRAIL_ROOM on each side. */
+function openTrails(blocked, width, height, trailTypes, edges) {
+  const r = TRAIL_ROOM;
+  const open = (cx, cy) => {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const x = cx + dx;
+        const y = cy + dy;
+        if (x >= 0 && y >= 0 && x < width && y < height && dx * dx + dy * dy <= r * r) blocked[y * width + x] = 0;
+      }
+    }
+  };
+  const near = new Uint8Array(blocked.length);
+  for (let i = 0; i < blocked.length; i++) {
+    if (!blocked[i]) continue;
+    const x = i % width;
+    const y = (i - x) / width;
+    for (let dy = -r; dy <= r && !near[i]; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const nx = x + dx;
+        const ny = y + dy;
+        const t = nx >= 0 && ny >= 0 && nx < width && ny < height ? trailTypes[ny * width + nx] : 0;
+        if ((t === 1 || t === 2 || t === 4) && dx * dx + dy * dy <= r * r) { near[i] = 1; break; }
+      }
+    }
+  }
+  for (let i = 0; i < blocked.length; i++) if (near[i]) blocked[i] = 0;
+  for (const edge of edges) {
+    const pts = edge.points;
+    for (let k = 1; k < pts.length; k++) {
+      const a = pts[k - 1];
+      const b = pts[k];
+      const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y)));
+      for (let s = 0; s <= steps; s++) {
+        open(Math.round(a.x + (b.x - a.x) * s / steps), Math.round(a.y + (b.y - a.y) * s / steps));
+      }
+    }
+  }
 }
