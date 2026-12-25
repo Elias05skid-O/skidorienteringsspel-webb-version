@@ -745,6 +745,25 @@ class Race {
     this.padsBefore = now1;
   }
 
+  /**
+   * Skiing freely, a lake or pond with a black edge may not be crossed (Course.isBlocked): going into one, the
+   * skier slides along its shore, or stops at it. Water without a black edge may be skied over.
+   */
+  keepOutOfWater(before) {
+    const p = this.skier.position;
+    if (!this.course.isBlocked(p.x, p.y) || this.course.isBlocked(before.x, before.y)) return;
+    for (const [x, y] of [[p.x, before.y], [before.x, p.y]]) {
+      if (!this.course.isBlocked(x, y)) {
+        this.skier.x = x;
+        this.skier.y = y;
+        return;
+      }
+    }
+    this.skier.x = before.x;
+    this.skier.y = before.y;
+    this.skier.halt();
+  }
+
   /** LB held zooms out and RB zooms in, as the scroll wheel does. */
   zoomWithPad(p, realSeconds) {
     const way = (p.pressed.has(Button.RIGHT_BUMPER) ? 1 : 0) - (p.pressed.has(Button.LEFT_BUMPER) ? 1 : 0);
@@ -1000,6 +1019,7 @@ class Race {
       const gas = this.boostLeft > 0 ? BOOST_FACTOR : pad.throttle();
       this.skier.drive(dirX, dirY, this.speed(trail, grade) * gas, pad.brake(), seconds,
         this.course.metersPerPixel, this.course.width, this.course.height);
+      this.keepOutOfWater(at);
     }
     return grade;
   }
@@ -1100,6 +1120,7 @@ class Race {
     if (this.started && !this.finished) {
       this.skier.advance(dirX, dirY, this.speed(trail, grade) * share, seconds, this.course.metersPerPixel,
         this.course.width, this.course.height);
+      this.keepOutOfWater(at);
       if (this.clickTarget && passed(at, this.skier.position, this.clickTarget)) {
         // There: stop on the spot, as in a game where you click to walk.
         this.skier.moveTo(this.clickTarget, this.skier.heading, 0);

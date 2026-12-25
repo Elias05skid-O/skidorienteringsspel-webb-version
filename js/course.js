@@ -1,5 +1,6 @@
 // Loads a course prepared by the Mac game's export (WebExport.java): the map, the trails, the speeds, the
 // heights and the trail network.
+import { blockedWater } from './water.js';
 import { TrailGraph, joinUnderSymbol } from './trailGraph.js';
 
 export const TrailType = {
@@ -38,6 +39,8 @@ async function load(id) {
     fetchJson(base + 'course.json'), loadImage(base + 'map.png'), loadImage(base + 'trails.png'),
   ]);
   const course = new Course(data, map, readTrails(trails, data.width, data.height));
+  // The water that may not be crossed is worked out soon, while the player chooses, not at the first step.
+  setTimeout(() => course.isBlocked(0, 0), 200);
   // The sharper map for zooming in is larger: the game starts without it and uses it once it has come.
   if (data.detail) {
     loadImage(base + data.detail).then((image) => { course.detail = image; }).catch(() => {});
@@ -165,6 +168,27 @@ export class Course {
     /** A sharper copy of the map with more pixels, for zooming in, once it has been loaded; else null. */
     this.detail = null;
     this.trailTypes = trailTypes;
+    this.blocked = null;
+  }
+
+  /**
+   * True in water that may not be crossed when skiing freely: a lake or pond with a black edge (see water.js).
+   * Worked out from the map the first time it is asked.
+   */
+  isBlocked(x, y) {
+    const ix = Math.round(x);
+    const iy = Math.round(y);
+    if (ix < 0 || iy < 0 || ix >= this.width || iy >= this.height) return false;
+    if (this.blocked === null) {
+      const canvas = document.createElement('canvas');
+      canvas.width = this.width;
+      canvas.height = this.height;
+      const g = canvas.getContext('2d', { willReadFrequently: true });
+      g.drawImage(this.map, 0, 0);
+      this.blocked = blockedWater(g.getImageData(0, 0, this.width, this.height).data, this.width, this.height,
+        this.trailTypes);
+    }
+    return this.blocked[iy * this.width + ix] === 1;
   }
 
   /** The kind of trail at a point; outside the map there is none. */
