@@ -364,13 +364,13 @@ export class TrailFollower {
       && Math.abs(straightest.relative) <= FORK;
     let chosen = null;
     // Two trails to one side: the inner of them (the one next to the outermost) is chosen by pressing that side
-    // twice, also where it is the straightest. Where there is only one trail to that side, pressing twice is as
+    // twice, also where it is the straightest (as where both trails out go to the right). Where there is only one trail to that side, pressing twice is as
     // pressing once.
     let planned = this.planned;
     if (planned === Turn.LEFT2 || planned === Turn.RIGHT2) {
       const left = planned === Turn.LEFT2;
       const n = byRelative.length;
-      const inner = n >= 3 ? (left ? byRelative[1] : byRelative[n - 2]) : undefined;
+      const inner = n >= 2 ? (left ? byRelative[1] : byRelative[n - 2]) : undefined;
       const sameSide = inner && (left ? inner.relative < 0 : inner.relative > 0);
       if (sameSide) {
         this.planned = Turn.NONE;
