@@ -120,6 +120,7 @@ export function buildWorld(course, profile) {
   groundMesh.material = keep(new THREE.MeshLambertMaterial({ map: groundTexture }));
   group.add(groundMesh);
 
+  group.add(groomedAreas(course, heightAt, m, width, height, keep));
   group.add(trailMeshes(course, heightAt, m, keep));
   group.add(forest(course, ground, cleared, heightAt, m, width, height, profile, keep));
   group.add(houses(print.buildings, heightAt, m, width, keep));
@@ -377,7 +378,6 @@ function groundImage(ground, lakes, trailTypes, width, height, profile) {
       if (t === 3 || t === 4) {
         // The green grid on the map: a large groomed bed of snow, packed, with the groomer's long faint stripes.
         c = snow.groomed;
-        n += ((x + Math.floor(y / 3)) % 6 < 3 ? -5 : 4);
       } else if (t === 1 || t === 2) {
         c = snow.trailEdge;
       }
@@ -396,46 +396,140 @@ function groundImage(ground, lakes, trailTypes, width, height, profile) {
 }
 
 /**
- * A wide trail's look, u across and v along: packed snow with tracks from the machine, as a ploughed forest road,
- * and loose white snow on the banks at the sides (u < 0.16 and u > 0.84).
+ * Corduroy, as a groomer leaves it: fine ridges along the way it went (v), some 3 cm apart, a little uneven, drawn
+ * on a canvas from x0 to x1 (pixels across) with `ridges` ridges.
+ */
+function drawCorduroy(g, x0, x1, height, ridges) {
+  const width = x1 - x0;
+  const period = width / ridges;
+  for (let x = x0; x < x1; x++) {
+    const phase = ((x - x0) % period) / period;
+    // A ridge: light on the side the sun is, a shadow in the groove.
+    const light = Math.cos(phase * Math.PI * 2);
+    const shade = Math.round(228 + light * 14);
+    g.fillStyle = `rgb(${shade - 6}, ${shade}, ${Math.min(255, shade + 10)})`;
+    g.fillRect(x, 0, 1, height);
+  }
+  // Here and there the ridges are a little broken, and the snow a little uneven.
+  for (let k = 0; k < width * height / 900; k++) {
+    g.fillStyle = `rgba(${Math.random() < 0.5 ? '255, 255, 255' : '190, 200, 215'}, ${0.1 + Math.random() * 0.15})`;
+    g.fillRect(x0 + Math.random() * width, Math.random() * height, 2 + Math.random() * 6, 3 + Math.random() * 20);
+  }
+}
+
+/**
+ * A wide trail's look, u across and v along: groomed corduroy across the trail, as a real ski trail, and loose
+ * white snow on the banks at the sides (u < 0.16 and u > 0.84).
  */
 function wideTexture() {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
+  canvas.width = 1024;
   canvas.height = 512;
   const g = canvas.getContext('2d');
-  g.fillStyle = '#dfe5ec';
-  g.fillRect(0, 0, 256, 512);
-  // Blotches of harder and softer snow.
-  for (let k = 0; k < 900; k++) {
-    const shade = 200 + Math.random() * 40;
-    g.fillStyle = `rgba(${shade - 8}, ${shade}, ${shade + 12}, 0.25)`;
-    g.beginPath();
-    g.ellipse(40 + Math.random() * 176, Math.random() * 512, 2 + Math.random() * 7, 4 + Math.random() * 18, 0, 0, Math.PI * 2);
-    g.fill();
-  }
-  // Two pairs of tracks from the machine, a little wavy.
-  for (const x0 of [78, 102, 154, 178]) {
-    g.strokeStyle = 'rgba(150, 162, 180, 0.35)';
-    g.lineWidth = 5;
-    g.beginPath();
-    for (let y = 0; y <= 512; y += 16) {
-      const x = x0 + Math.sin(y / 512 * Math.PI * 2) * 3;
-      if (y === 0) g.moveTo(x, y); else g.lineTo(x, y);
-    }
-    g.stroke();
-  }
-  // The banks: white, loose snow.
-  const bank = g.createLinearGradient(0, 0, 256, 0);
+  g.fillStyle = '#f3f6f9';
+  g.fillRect(0, 0, 1024, 512);
+  // The trail (u 0.2 to 0.8, the 5 m between the banks): some 150 ridges, about 3 cm apart.
+  drawCorduroy(g, 205, 819, 512, 150);
+  // The banks: white, loose snow, going over softly into the groomed snow.
+  const bank = g.createLinearGradient(0, 0, 1024, 0);
   bank.addColorStop(0, '#fbfcfe');
-  bank.addColorStop(0.14, '#f6f8fb');
-  bank.addColorStop(0.2, 'rgba(240, 244, 248, 0)');
-  bank.addColorStop(0.8, 'rgba(240, 244, 248, 0)');
-  bank.addColorStop(0.86, '#f6f8fb');
+  bank.addColorStop(0.15, '#f6f8fb');
+  bank.addColorStop(0.205, 'rgba(240, 244, 248, 0)');
+  bank.addColorStop(0.795, 'rgba(240, 244, 248, 0)');
+  bank.addColorStop(0.85, '#f6f8fb');
   bank.addColorStop(1, '#fbfcfe');
   g.fillStyle = bank;
-  g.fillRect(0, 0, 256, 512);
+  g.fillRect(0, 0, 1024, 512);
   return repeatingTexture(canvas);
+}
+
+/** Groomed corduroy for the green grid's large groomed areas: 4 m across (one groomer's width), 2 m along. */
+function groomedTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const g = canvas.getContext('2d');
+  drawCorduroy(g, 0, 512, 256, 128);
+  // The seam between two passes of the groomer.
+  g.fillStyle = 'rgba(200, 210, 222, 0.8)';
+  g.fillRect(0, 0, 3, 256);
+  const texture = repeatingTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  return texture;
+}
+
+/**
+ * The green grid on the map: large groomed areas (at a stadium, a finish), corduroy all over them. Each area is
+ * groomed along its longest way.
+ */
+function groomedAreas(course, heightAt, m, width, height, keep) {
+  const group = new THREE.Group();
+  const types = course.trailTypes;
+  const step = 1.5 / m;
+  const columns = Math.floor(width / step);
+  const rows = Math.floor(height / step);
+  const cellOf = (c, r) => {
+    const x = Math.min(width - 1, Math.floor((c + 0.5) * step));
+    const y = Math.min(height - 1, Math.floor((r + 0.5) * step));
+    const t = types[y * width + x];
+    return t === 3 || t === 4;
+  };
+  const groomed = new Uint8Array(columns * rows);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) groomed[r * columns + c] = cellOf(c, r) ? 1 : 0;
+  // The areas, one by one.
+  const label = new Int32Array(columns * rows).fill(-1);
+  const positions = [];
+  const uvs = [];
+  for (let s = 0; s < groomed.length; s++) {
+    if (!groomed[s] || label[s] >= 0) continue;
+    const cells = [];
+    const stack = [s];
+    label[s] = s;
+    while (stack.length) {
+      const i = stack.pop();
+      cells.push(i);
+      const c = i % columns;
+      for (const k of [c > 0 ? i - 1 : -1, c < columns - 1 ? i + 1 : -1, i - columns, i + columns]) {
+        if (k >= 0 && k < groomed.length && groomed[k] && label[k] < 0) { label[k] = s; stack.push(k); }
+      }
+    }
+    if (cells.length < 6) continue;
+    // The area's longest way, from how its cells spread.
+    let sx = 0; let sy = 0;
+    for (const i of cells) { sx += i % columns; sy += Math.floor(i / columns); }
+    const cx = sx / cells.length; const cy = sy / cells.length;
+    let xx = 0; let yy = 0; let xy = 0;
+    for (const i of cells) {
+      const dx = (i % columns) - cx; const dy = Math.floor(i / columns) - cy;
+      xx += dx * dx; yy += dy * dy; xy += dx * dy;
+    }
+    const angle = 0.5 * Math.atan2(2 * xy, xx - yy);
+    const ux = Math.cos(angle); const uy = Math.sin(angle);
+    for (const i of cells) {
+      const c = i % columns;
+      const r = (i - c) / columns;
+      const corner = (cc, rr) => {
+        const x = cc * step;
+        const y = rr * step;
+        const X = x * m;
+        const Z = y * m;
+        positions.push(X, heightAt(x, y) + 0.03, Z);
+        // u across the grooming (4 m a texture), v along it (2 m).
+        uvs.push((-X * uy + Z * ux) / 4, (X * ux + Z * uy) / 2);
+      };
+      corner(c, r); corner(c, r + 1); corner(c + 1, r);
+      corner(c + 1, r); corner(c, r + 1); corner(c + 1, r + 1);
+    }
+  }
+  if (positions.length === 0) return group;
+  const geometry = keep(new THREE.BufferGeometry());
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.computeVertexNormals();
+  const material = keep(new THREE.MeshLambertMaterial({ map: keep(groomedTexture()), polygonOffset: true,
+    polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  group.add(new THREE.Mesh(geometry, material));
+  return group;
 }
 
 /** A narrow trail's look: soft, trodden snow, the snowmobile's and the skis' marks uneven in it. */
