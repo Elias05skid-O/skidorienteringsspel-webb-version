@@ -74,8 +74,12 @@ const LOOK_TURN_ROUND_SPEED = 4.5;
 const FIRST_PERSON_SPEED = 0.9;
 /** In 3D: skiing a trail without turning, the eyes follow its bends this smoothly (seconds). */
 const LOOK_FOLLOW_SECONDS = 0.15;
-/** In 3D: the map holder shows this many meters across. */
-const HOLDER_METERS = 300;
+/** In 3D: the map in the holder is centred on the next control and shows at least this many meters across … */
+const HOLDER_METERS = 260;
+/** … and always the skier too, with this much room round (a share of the way to the control). */
+const HOLDER_ROOM = 1.25;
+/** In 3D, with the map lifted to read (K), one goes at this share of the speed. */
+const READING_SPEED = 0.5;
 /** The touch screen's Fart: from effort 10 % at tempo 2× to effort 100 % at tempo 16×. */
 const TOUCH_MIN = 10;
 const TOUCH_SLOWEST_TEMPO = 2;
@@ -1189,7 +1193,8 @@ class Race {
     }
     const grade = this.gradeAt(at, dirX, dirY);
     if (this.started && !this.finished) {
-      this.skier.advance(dirX, dirY, this.speed(trail, grade) * share * FIRST_PERSON_SPEED, seconds,
+      const reading = this.view3d?.lifted ? READING_SPEED : 1;
+      this.skier.advance(dirX, dirY, this.speed(trail, grade) * share * FIRST_PERSON_SPEED * reading, seconds,
         this.course.metersPerPixel, this.course.width, this.course.height);
       this.keepOutOfWater(at);
       if (go && turn === 0 && !(this.turnRoundLeft > 0) && trail !== TrailType.NONE) {
@@ -1377,7 +1382,7 @@ class Race {
         ? ['3D: spaken framåt åker, åt sidorna svänger, bakåt vänder  ·  ta kontrollerna i ordning',
           'Spaken framåt = åk, åt sidan = sväng  ·  kartan sitter i kartstället']
         : ['3D: ↑ åk  ·  ← → sväng  ·  ↓ vänd  ·  ta kontrollerna i ordning',
-          '↑ / W åk  ·  ← → / A D sväng (håll ut från spåret för att gena)  ·  ↓ / S vänd  ·  K lyft kartan  ·  R börja om'];
+          '↑ / W åk  ·  ← → / A D sväng (håll ut från spåret för att gena)  ·  ↓ / S vänd  ·  K läs kartan (halv fart)  ·  R börja om'];
     } else {
       this.help = touch
         ? ['Styr med spaken nere till vänster  ·  ta kontrollerna i ordning',
@@ -1683,12 +1688,14 @@ class Race {
     if (this.watched) return [this.watched.x, this.watched.y, this.cameraTurn, this.cameraZoom];
     const skier = this.skier.position;
     if (this.firstPerson) {
-      // The map in the holder (the middle square of the drawing): turned the way one looks, more of it ahead.
-      const span = HOLDER_METERS / (this.course.metersPerPixel || 1);
-      const h = this.lookHeading;
+      // The map in the holder (the middle square of the drawing): centred on the control one is going to, large
+      // enough to show the skier too, and turned the way one looks, as a skier turns the holder.
+      const leg = Math.min(this.progress.punchTimes.length, this.layout.controls.length);
+      const to = leg < this.layout.controls.length ? this.layout.controls[leg] : this.layout.finish;
+      const meters = this.course.metersPerPixel || 1;
+      const span = Math.max(HOLDER_METERS / meters, 2 * distance(skier, to) * HOLDER_ROOM + 4 * this.layout.controlRadius);
       const zoom = clamp(Math.min(this.width, this.height) / span * this.userZoom, MIN_ZOOM, MAX_ZOOM);
-      const ahead = span * 0.25 / this.userZoom;
-      return [skier.x + Math.sin(h) * ahead, skier.y - Math.cos(h) * ahead, h, zoom];
+      return [to.x, to.y, this.lookHeading, zoom];
     }
     const { controls, finish, controlRadius } = this.layout;
     const free = this.freeArea();

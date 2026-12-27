@@ -15,6 +15,7 @@ const DEFAULT = {
     marsh: [240, 244, 248],
     road: [205, 205, 210],
     trailEdge: [235, 239, 245],
+    groomed: [222, 229, 237],
   },
   sky: { top: 0x8fb4d9, horizon: 0xdfe8f1, fog: 0xdde5ee, fogNear: 60, fogFar: 320, sun: 0xfff1dc, sunHeight: 0.35 },
 };

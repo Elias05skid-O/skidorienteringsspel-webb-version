@@ -283,8 +283,14 @@ function groundImage(ground, lakes, trailTypes, width, height, profile) {
       else if (ground[i] === Ground.MARSH) c = snow.marsh;
       else if (ground[i] === Ground.PAVED || ground[i] === Ground.BUILDING) c = snow.road;
       const t = trailTypes[i];
-      if (t === 1 || t === 2 || t === 4) c = snow.trailEdge;
-      const n = (random() - 0.5) * 10;
+      let n = (random() - 0.5) * 10;
+      if (t === 3 || t === 4) {
+        // The green grid on the map: a large groomed bed of snow, packed, with the groomer's long faint stripes.
+        c = snow.groomed;
+        n += ((x + Math.floor(y / 3)) % 6 < 3 ? -5 : 4);
+      } else if (t === 1 || t === 2) {
+        c = snow.trailEdge;
+      }
       const o = (y * canvas.width + x) * 4;
       out[o] = c[0] + n;
       out[o + 1] = c[1] + n;
@@ -584,7 +590,7 @@ function forest(course, ground, heightAt, m, width, height, profile, keep) {
       if (ix >= width || iy >= height) continue;
       const i = iy * width + ix;
       const spacing = profile.spacing[ground[i]];
-      if (!spacing || nearTrail[i]) continue;
+      if (!spacing || nearTrail[i] || t[i] === 3) continue;
       if (random() > (2 * 2) / (spacing * spacing * thin)) continue;
       if (marks.some((p) => Math.hypot(p.x - x, p.y - y) < clearAround)) continue;
       // The kind of tree: by the profile's shares.

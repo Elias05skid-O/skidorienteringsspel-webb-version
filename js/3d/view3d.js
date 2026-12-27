@@ -19,7 +19,7 @@ const HEIGHT_SECONDS = 0.25;
 const HOLDER_PIXELS = 1024;
 /** The map holder, as seen: low on the chest, or lifted up to read. */
 const HOLDER_DOWN = { y: -0.37, z: -0.5, tilt: -0.6, size: 0.3 };
-const HOLDER_UP = { y: -0.06, z: -0.5, tilt: -0.1, size: 0.36 };
+const HOLDER_UP = { y: -0.1, z: -0.5, tilt: -0.08, size: 0.5 };
 /** The eyes turn after the way skied this smoothly (seconds), so they look straight along the trail. */
 const TURN_SECONDS = 0.12;
 /** The holder goes up or down in about this many seconds. */
@@ -86,7 +86,7 @@ export class FirstPersonView {
     this.resize();
     this.onResize = () => this.resize();
     window.addEventListener('resize', this.onResize);
-    this.hint.textContent = '↑ åk  ·  ← → sväng  ·  ↓ vänd  ·  K: lyft kartan';
+    this.hint.textContent = '↑ åk  ·  ← → sväng  ·  ↓ vänd  ·  K: läs kartan (halv fart)';
     this.hintUntil = performance.now() + 8000;
     this.ready = true;
   }
