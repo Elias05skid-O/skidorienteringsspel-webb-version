@@ -127,7 +127,9 @@ export function buildWorld(course, profile) {
   group.add(chunked(groundMesh, keep));
 
   group.add(chunkedAll(groomedAreas(course, heightAt, m, width, height, keep), keep));
-  group.add(chunkedAll(trailMeshes(course, heightAt, m, keep, trailWidths(rgba, width, height, course.graph.edges)), keep));
+  // Each trail wide or narrow as drawn on the map; the game in 3D skis it so too (race.js trailIn3d).
+  const edgeWide = settleShortTrails(trailWidths(rgba, width, height, course.graph.edges), course.graph, m);
+  group.add(chunkedAll(trailMeshes(course, heightAt, m, keep, edgeWide), keep));
   group.add(forest(course, ground, cleared, heightAt, m, width, height, profile, keep));
   group.add(chunkedAll(houses(print.buildings, heightAt, m, width, keep), keep));
   group.add(powerLines(print.powerLines, heightAt, m, keep));
@@ -136,6 +138,7 @@ export function buildWorld(course, profile) {
   return {
     group,
     heightAt,
+    edgeWide,
     dispose() { for (const d of disposables) d.dispose(); },
   };
 }
@@ -316,6 +319,48 @@ function groundHeights(course, lakes, width, height) {
       return (h(c, r) * (1 - tx) + h(c + 1, r) * tx) * (1 - ty) + (h(c, r + 1) * (1 - tx) + h(c + 1, r + 1) * tx) * ty;
     },
   };
+}
+
+/** A trail shorter than this (m) between two crossings is too short to measure: it takes its kind from those round it. */
+const SHORT_TRAIL_METERS = 15;
+
+/**
+ * Short bits of trail (at a crossing, a bit between two near crossings) are measured over the crossing's green and
+ * come out too thick: each takes the kind of the trail it goes on most straight from, at either end.
+ */
+function settleShortTrails(wide, graph, m) {
+  if (wide.every((v) => v == null)) return wide;
+  const out = [...wide];
+  const short = (e) => e.points.length * m < SHORT_TRAIL_METERS;
+  graph.edges.forEach((e, k) => { if (short(e)) out[k] = null; });
+  const way = (e, atStart) => {
+    // The direction away from a node, along the edge's first few meters.
+    const pts = e.points;
+    const n = Math.min(pts.length - 1, Math.max(1, Math.round(6 / m)));
+    const a = atStart ? pts[0] : pts[pts.length - 1];
+    const b = atStart ? pts[n] : pts[pts.length - 1 - n];
+    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+  };
+  for (let round = 0; round < 4; round++) {
+    graph.edges.forEach((e, k) => {
+      if (out[k] != null || !short(e)) return;
+      let best = null;
+      for (const [node, atStart] of [[e.from, true], [e.to, false]]) {
+        const mine = way(e, atStart);
+        for (const j of graph.edgesAt(node)) {
+          if (j === k || out[j] == null) continue;
+          const other = graph.edges[j];
+          const theirs = way(other, other.from === node);
+          // Straight on: the other leaves the node the opposite way of this one.
+          const straight = -(mine.x * theirs.x + mine.y * theirs.y);
+          if (!best || straight > best.straight) best = { straight, wide: out[j] };
+        }
+      }
+      if (best) out[k] = best.wide;
+    });
+  }
+  return out;
 }
 
 /** The size of the squares the big meshes are cut in (m): small enough that most are out of sight. */
@@ -683,6 +728,7 @@ function trailMeshes(course, heightAt, m, keep, drawnWide) {
       let votes = 0;
       for (const p of edge.points) votes += course.trailAt(p.x, p.y).key === 'wide' ? 1 : -1;
       wide = votes > 0;
+      drawnWide[number] = wide;
     }
     const part = wide ? parts.wide : parts.narrow;
     const section = wide ? WIDE_SECTION : NARROW_SECTION;
