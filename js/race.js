@@ -56,10 +56,10 @@ export const isSprint = (course) => /\bsprint\b/i.test(course.name ?? '');
 export const ROUTE_STEP = 0.5;
 const DEFAULT_TEMPO_INDEX = 2;
 /**
- * In 3D the race goes nearer real time, so it looks as skiing does. Q / E (the effort) set the tempo too: 1.5× at
- * 50 %, twice as fast for each 50 % more (3× at 100 %), half as fast for each 50 % less.
+ * In 3D the race goes nearer real time, so it looks as skiing does. Q / E (the effort) set the tempo too: 2× at
+ * 50 %, twice as fast for each 50 % more (4× at 100 %), half as fast for each 50 % less.
  */
-const FIRST_PERSON_TEMPO = 1.5;
+const FIRST_PERSON_TEMPO = 2;
 const MAX_FRAME_SECONDS = 0.1;
 const START_TRAIL_DISTANCE = 60;
 /** A control or finish off the trails is taken this much (pixels) further away than the nearest trail. */
@@ -85,11 +85,8 @@ const FP_JOIN_METERS = 3.5;
 const FP_JOIN_ANGLE = 50 * Math.PI / 180;
 /** In 3D: ↓ / S turns round, this fast (radians per second). */
 const LOOK_TURN_ROUND_SPEED = 4.5;
-/**
- * In 3D the speed is this share of that on the 2D map at the same effort: 0.9 (in 3D one sees how fast it goes),
- * and the effort counts as 1.4 times as much, so 50 % goes as 70 % did (and each step of Q / E as much more).
- */
-const FIRST_PERSON_SPEED = 0.9 * 1.4;
+/** In 3D the speed is this share of that on the 2D map: in 3D one sees how fast it goes. */
+const FIRST_PERSON_SPEED = 0.9;
 /** In 3D: the map in the holder is centred on the next control and shows at least this many meters across … */
 const HOLDER_METERS = 260;
 /** … and always the skier too, with this much room round (a share of the way to the control). */
