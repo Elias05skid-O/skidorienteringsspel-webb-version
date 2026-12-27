@@ -1888,14 +1888,30 @@ class Race {
     if (this.watched) return [this.watched.x, this.watched.y, this.cameraTurn, this.cameraZoom];
     const skier = this.skier.position;
     if (this.firstPerson) {
-      // The map in the holder (the middle square of the drawing): centred on the control one is going to, large
-      // enough to show the skier too, and turned the way one looks, as a skier turns the holder.
+      // The map in the holder (the middle square of the drawing): the control one is going to and the skier, both
+      // on it and as large as they fit (the middle between them, a little nearer the control), and turned the way
+      // one looks, as a skier turns the holder. The middle is kept in from the map's edges, so the holder is filled
+      // with map and not with the blank round it.
       const leg = Math.min(this.progress.punchTimes.length, this.layout.controls.length);
       const to = leg < this.layout.controls.length ? this.layout.controls[leg] : this.layout.finish;
       const meters = this.course.metersPerPixel || 1;
-      const span = Math.max(HOLDER_METERS / meters, 2 * distance(skier, to) * HOLDER_ROOM + 4 * this.layout.controlRadius);
+      const r = this.layout.controlRadius;
+      const span = Math.max(HOLDER_METERS / meters, distance(skier, to) * HOLDER_ROOM + 6 * r);
       const zoom = clamp(Math.min(this.width, this.height) / span * this.userZoom, MIN_ZOOM, MAX_ZOOM);
-      return [to.x, to.y, this.lookHeading, zoom];
+      const shown = Math.min(this.width, this.height) / zoom;
+      let x = to.x * 0.6 + skier.x * 0.4;
+      let y = to.y * 0.6 + skier.y * 0.4;
+      // Half the square shown, at any turn (its inner circle), but never so far in that the control is off it.
+      const keep = (v, size) => (size > shown ? clamp(v, shown * 0.42, size - shown * 0.42) : size / 2);
+      x = keep(x, this.course.width);
+      y = keep(y, this.course.height);
+      const off = Math.hypot(x - to.x, y - to.y);
+      const most = shown / 2 - 3 * r;
+      if (off > most && off > 0) {
+        x = to.x + (x - to.x) * Math.max(0, most) / off;
+        y = to.y + (y - to.y) * Math.max(0, most) / off;
+      }
+      return [x, y, this.lookHeading, zoom];
     }
     const { controls, finish, controlRadius } = this.layout;
     const free = this.freeArea();
