@@ -140,7 +140,10 @@ class ErgBluetooth {
   get unsupportedText() {
     const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
       || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    if (ios) return 'iPhone och iPad kan inte ansluta SkiErgen från en webbsida. Spela med Drag-knappen, eller använd Chrome på en dator eller Android.';
+    if (ios) {
+      return 'Safari och de andra webbläsarna på iPhone och iPad kan inte ansluta SkiErgen. Ladda ner gratisappen '
+        + 'Bluefy – Web BLE Browser från App Store och öppna spelet där, så går det. Annars: Chrome på en dator eller Android.';
+    }
     return 'Den här webbläsaren kan inte ansluta SkiErgen. Använd Chrome eller Edge.';
   }
 

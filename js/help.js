@@ -87,7 +87,10 @@ const TOPICS = [
       dem; rakt fram tar alltid den rakaste vägen. Kameran visar sträckan du åker så stort som möjligt, alltid med kontrollen
       och en väg dit längs spåren i bild (zoomar ut om vägen går långt runt). När inga korsningar är kvar
       före kontrollen kommer nästa sträcka in också. ⛶ (eller F) ger helskärm. Ligger en kontroll eller
-      målet utanför spåren räcker det att åka förbi närmaste ställe på spåren.</p>`,
+      målet utanför spåren räcker det att åka förbi närmaste ställe på spåren.</p>
+      <p><b>SkiErg med iPhone eller iPad:</b> Safari och de andra webbläsarna där kan inte ansluta till Bluetooth.
+      Ladda ner gratisappen <b>Bluefy – Web BLE Browser</b> från App Store och öppna spelet i den. På dator och
+      Android fungerar Chrome och Edge.</p>`,
   },
   {
     key: 'gadgets', title: 'Prylar och motionärer',
