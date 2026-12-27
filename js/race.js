@@ -83,6 +83,15 @@ const FP_CENTER_SECONDS = 0.5;
 /** In 3D off the trails: within this far (m) of a trail, going at most this far from its way, one is on it. */
 const FP_JOIN_METERS = 3.5;
 const FP_JOIN_ANGLE = 50 * Math.PI / 180;
+/**
+ * In 3D, space: braking in a snowplough (the skis in a V). It slows the skier by this much (m/s²) on the flat,
+ * and gravity along the slope adds to it uphill and takes from it downhill: uphill one stops at once, on a steep
+ * downhill one hardly slows (at some 15 % not at all).
+ */
+const PLOUGH_METERS_PER_SECOND2 = 1.4;
+const GRAVITY = 9.81;
+/** In 3D on a trail, the skier's place is the trail's line smoothed over this far (m) each way. */
+const FP_SMOOTH_METERS = 8;
 /** In 3D: ↓ / S turns round, this fast (radians per second). */
 const LOOK_TURN_ROUND_SPEED = 4.5;
 /** In 3D the speed is this share of that on the 2D map: in 3D one sees how fast it goes. */
@@ -1188,6 +1197,9 @@ class Race {
       canJoin: true, waiting: false };
     let steer = this.held('ArrowRight', 'KeyD') - this.held('ArrowLeft', 'KeyA');
     let go = this.held('ArrowUp', 'KeyW') > 0;
+    // Space: brake in a snowplough (instead of going).
+    const braking = this.held('Space') > 0;
+    this.braking = braking;
     let share = 1;
     const stickLength = this.stick ? Math.hypot(this.stick.x, this.stick.y) : 0;
     if (steer === 0 && !go && stickLength > STICK_DEAD_ZONE) {
@@ -1253,7 +1265,7 @@ class Race {
         const ground = type === TrailType.NONE ? TrailType.NARROW : type;
         const grade = this.gradeAt(at, Math.sin(this.trailHeading), -Math.cos(this.trailHeading));
         const target = go && this.started && !this.finished ? this.speed(ground, grade) * factor : 0;
-        const pixels = this.skier.changeSpeed(target, seconds, m);
+        const pixels = braking ? this.plough(seconds, grade) : this.skier.changeSpeed(target, seconds, m);
         const step = this.follower.advance(pixels);
         if (step === null || step.stop === Stop.TRAIL_ENDS) {
           // The trail ends: on from here, freely.
@@ -1274,7 +1286,10 @@ class Race {
           if (!fp.waiting || Math.abs(turn) < Math.PI / 2) this.trailHeading += turn * (1 - Math.exp(-moved / TURN_PIXELS));
           const h = this.trailHeading;
           const side = fp.offset / m;
-          const position = { x: step.position.x + Math.cos(h) * side, y: step.position.y + Math.sin(h) * side };
+          // The trail's line is drawn from pixel to pixel: smoothed along the way, so the skier goes in smooth
+          // bends and straight on where the trail is straight, not in small steps from side to side.
+          const centre = this.smoothedOnTrail(step.position, FP_SMOOTH_METERS / m);
+          const position = { x: centre.x + Math.cos(h) * side, y: centre.y + Math.sin(h) * side };
           this.skier.moveTo(position, h, seconds);
           fp.spin = Math.max(0, fp.spin - LOOK_TURN_ROUND_SPEED * real);
           this.lookHeading = h + fp.lookOff - fp.spin;
@@ -1298,10 +1313,49 @@ class Race {
     const dirY = go ? -Math.cos(this.lookHeading) : 0;
     const grade = this.gradeAt(at, dirX, dirY);
     if (this.started && !this.finished) {
-      this.skier.advance(dirX, dirY, this.speed(trail, grade) * factor, seconds, m, this.course.width, this.course.height);
+      if (braking) {
+        const along = this.gradeAt(at, Math.sin(this.lookHeading), -Math.cos(this.lookHeading));
+        const pixels = this.plough(seconds, along);
+        this.skier.heading = this.lookHeading;
+        this.skier.x = Math.max(0, Math.min(this.course.width - 1, this.skier.x + Math.sin(this.lookHeading) * pixels));
+        this.skier.y = Math.max(0, Math.min(this.course.height - 1, this.skier.y - Math.cos(this.lookHeading) * pixels));
+        this.skier.passTime(seconds);
+      } else {
+        this.skier.advance(dirX, dirY, this.speed(trail, grade) * factor, seconds, m, this.course.width, this.course.height);
+      }
       this.keepOutOfWater(at);
     }
     return grade;
+  }
+
+  /** The place on the trail averaged over `reach` pixels back and ahead along it (weighted to the middle). */
+  smoothedOnTrail(position, reach) {
+    let x = 0;
+    let y = 0;
+    let total = 0;
+    const steps = 6;
+    for (let k = -steps; k <= steps; k++) {
+      const d = (k / steps) * reach;
+      const p = k === 0 ? position : k > 0 ? this.follower.pointAhead(d) : this.follower.pointBehind(position, -d);
+      const w = steps + 1 - Math.abs(k);
+      x += p.x * w;
+      y += p.y * w;
+      total += w;
+    }
+    return { x: x / total, y: y / total };
+  }
+
+  /**
+   * In 3D, braking in a snowplough: slows the skier, more uphill, less downhill (grade in percent, along the way
+   * skied). Returns how far the skier goes, in map pixels.
+   */
+  plough(seconds, grade) {
+    const slope = Number.isFinite(grade) ? grade / 100 : 0;
+    const decel = PLOUGH_METERS_PER_SECOND2 + GRAVITY * Math.sin(Math.atan(slope));
+    let v = this.skier.speedKmh / 3.6;
+    v = Math.max(0, v - decel * seconds);
+    this.skier.speedKmh = v * 3.6;
+    return v * seconds / this.course.metersPerPixel;
   }
 
   /** In 3D, off the trails: onto a trail when right by one and going about its way (not across it). */
@@ -1497,7 +1551,7 @@ class Race {
         ? ['3D: spaken framåt åker, åt sidorna svänger, bakåt vänder  ·  ta kontrollerna i ordning',
           'Spaken framåt = åk, åt sidan = sväng  ·  kartan sitter i kartstället']
         : ['3D: ↑ åk (spåret följs av sig själv)  ·  tryck ← → välj väg i korsningen  ·  håll ← → gena  ·  ↓ vänd',
-          '↑ / W åk  ·  tryck ← → väg i nästa korsning  ·  håll ← → ut ur spåret och styr  ·  ↓ / S vänd  ·  K läs kartan (halv fart)  ·  Q / E kraft och tempo  ·  R börja om'];
+          '↑ / W åk  ·  mellanslag bromsa (plog)  ·  tryck ← → väg i nästa korsning  ·  håll ← → ut ur spåret och styr  ·  ↓ / S vänd  ·  K läs kartan (halv fart)  ·  Q / E kraft och tempo  ·  R börja om'];
     } else {
       this.help = touch
         ? ['Styr med spaken nere till vänster  ·  ta kontrollerna i ordning',

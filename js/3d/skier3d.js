@@ -14,7 +14,7 @@ const POLE_LENGTH = 1.15;
 /** Each pose goes over to the next this smoothly (seconds). */
 const POSE_SECONDS = 0.1;
 
-const Style = { STAND: 0, SKATE: 1, DOUBLE_POLE: 2, DIAGONAL: 3, TUCK: 4 };
+const Style = { STAND: 0, SKATE: 1, DOUBLE_POLE: 2, DIAGONAL: 3, TUCK: 4, PLOUGH: 5 };
 
 export class SkierRig {
   constructor() {
@@ -85,14 +85,15 @@ export class SkierRig {
    */
   update(seconds, state) {
     const speed = state.speedKmh || 0;
-    const style = speed < 1 ? Style.STAND
+    const style = state.braking ? Style.PLOUGH
+      : speed < 1 ? Style.STAND
       : state.grade < -6 && speed > 22 ? Style.TUCK
         : state.trail === 'wide' ? Style.SKATE
           : state.trail === 'narrow' ? Style.DOUBLE_POLE : Style.DIAGONAL;
     // Faster: quicker strokes.
     const share = Math.min(1, speed / 25);
     const rate = style === Style.DIAGONAL ? 0.7 + 0.5 * share : 0.55 + 0.45 * share;
-    if (style !== Style.STAND && style !== Style.TUCK) this.phase = (this.phase + seconds * rate) % 2;
+    if (style !== Style.STAND && style !== Style.TUCK && style !== Style.PLOUGH) this.phase = (this.phase + seconds * rate) % 2;
     const blend = 1 - Math.exp(-seconds / POSE_SECONDS);
 
     // The arms and the poles.
@@ -130,6 +131,11 @@ export class SkierRig {
 function armPose(style, s, u, share) {
   if (style === Style.STAND) {
     return { hand: new THREE.Vector3(s * 0.36, -0.36, -0.62), tip: new THREE.Vector3(s * 0.5, GROUND, -0.9) };
+  }
+  if (style === Style.PLOUGH) {
+    // Braking: the hands low and out to the sides, the poles held back off the snow.
+    const hand = new THREE.Vector3(s * 0.42, -0.5, -0.5);
+    return { hand, tip: hand.clone().add(new THREE.Vector3(s * 0.35, -0.55, 1.1)) };
   }
   if (style === Style.TUCK) {
     // Hands together in front, the poles under the arms, pointing back.
@@ -199,6 +205,8 @@ function skiPose(style, s, phase, share) {
   const parallel = { x: s * 0.13, z: 0, lift: 0, yaw: 0, pitch: 0 };
   if (style === Style.STAND || style === Style.DOUBLE_POLE) return parallel;
   if (style === Style.TUCK) return { ...parallel, x: s * 0.16 };
+  // The snowplough: the tips close together, the tails pushed far out, the skis on their inner edges.
+  if (style === Style.PLOUGH) return { x: s * 0.36, z: 0.1, lift: 0, yaw: s * 0.32, pitch: 0 };
   if (style === Style.DIAGONAL) {
     // Each ski slides forward in turn.
     const k = Math.sin((phase + (s > 0 ? 0 : 1)) * Math.PI);

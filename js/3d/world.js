@@ -6,6 +6,8 @@ import * as THREE from '../vendor/three.min.js';
 import { isWater } from '../water.js';
 import { isBlack, readBlackPrint } from './mapFeatures.js';
 
+/** The heights are shown this many times as steep as they are, so a slope of 8 % looks like one. */
+const VERTICAL = 1.7;
 /** The ground's mesh has a corner every this many meters. */
 const GROUND_STEP = 3;
 /** Lakes are flat, this far (m) below the lowest of their shore. */
@@ -255,7 +257,7 @@ function groundHeights(course, lakes, width, height) {
     const cx = Math.min(Math.max(x, 0), (e.columns - 1) * e.cell - 0.01);
     const cy = Math.min(Math.max(y, 0), (e.rows - 1) * e.cell - 0.01);
     const v = course.heightAt(cx, cy);
-    return Number.isNaN(v) ? fallback : v;
+    return (Number.isNaN(v) ? fallback : v) * VERTICAL;
   };
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < columns; c++) grid[r * columns + c] = raw(c * step, r * step);
@@ -660,7 +662,11 @@ function trailMeshes(course, heightAt, m, keep) {
  * trails meet) is the average of those round it, so the band's sides are even.
  */
 function smoothLine(points) {
-  const reach = 3;
+  // Twice over a wider reach: the drawn lines go in steps of a pixel; the trails are smooth bends and straights.
+  return smoothOnce(smoothOnce(points, 4), 4);
+}
+
+function smoothOnce(points, reach) {
   const n = points.length;
   return points.map((p, k) => {
     if (k === 0 || k === n - 1) return p;

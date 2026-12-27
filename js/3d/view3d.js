@@ -117,7 +117,7 @@ export class FirstPersonView {
     this.resize();
     this.onResize = () => this.resize();
     window.addEventListener('resize', this.onResize);
-    this.hint.textContent = '↑ åk  ·  tryck ← → välj väg  ·  håll ← → gena  ·  ↓ vänd  ·  K läs kartan';
+    this.hint.textContent = '↑ åk  ·  mellanslag bromsa  ·  tryck ← → välj väg  ·  håll ← → gena  ·  ↓ vänd  ·  K läs kartan';
     this.hintUntil = performance.now() + 8000;
     this.ready = true;
   }
@@ -179,6 +179,7 @@ export class FirstPersonView {
     const target = ground + EYE_HEIGHT + Math.sin(this.bob) * BOB_METERS * speedShare;
     this.eyeY = this.eyeY == null ? target : this.eyeY + (target - this.eyeY) * (1 - Math.exp(-realSeconds / HEIGHT_SECONDS));
     const sway = this.rig.update(realSeconds, { speedKmh: race.skier.speedKmh, trail: race.trail?.key ?? 'none',
+      braking: !!race.braking,
       grade: Number.isFinite(race.grade) ? race.grade : 0 });
     // Skating, the eyes go over to each side in turn.
     this.camera.position.set(p.x * m + Math.cos(heading) * sway, this.eyeY, p.y * m + Math.sin(heading) * sway);
