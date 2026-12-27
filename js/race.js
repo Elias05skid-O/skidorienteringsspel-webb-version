@@ -95,6 +95,8 @@ const GRAVITY = 9.81;
  * skiing; this is how a 3D race begins.
  */
 const FP_FOLLOW_TRAILS = false;
+/** In 3D: the finish counts this near (m) the finish arch's middle: under the arch. */
+const FINISH_ARCH_METERS = 3;
 /** In 3D on a trail, the skier's place is the trail's line smoothed over this far (m) each way. */
 const FP_SMOOTH_METERS = 8;
 /** In 3D: ↓ / S turns round, this fast (radians per second). */
@@ -894,6 +896,12 @@ class Race {
         const place = this.routes.nearest(p);
         return place !== null && place.gap > usual ? place.gap + OFF_TRAIL_MARGIN : usual;
       });
+    }
+    if (this.firstPerson) {
+      // In 3D the time stops under the finish arch (world.js puts it on the finish's middle, 6 m wide), not
+      // as soon as one is inside the finish circle of the map.
+      const { controls, controlRadius } = this.layout;
+      radii = [...controls.map(() => controlRadius * this.course.punchShare), FINISH_ARCH_METERS / this.course.metersPerPixel];
     }
     this.progress = new RaceProgress(this.layout, this.course.punchShare, radii);
     this.trailHeading = heading;

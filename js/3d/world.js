@@ -127,7 +127,8 @@ export function buildWorld(course, profile) {
   group.add(chunked(groundMesh, keep));
 
   group.add(chunkedAll(groomedAreas(course, heightAt, m, width, height, keep), keep));
-  group.add(chunkedAll(trailMeshes(course, heightAt, m, keep), keep));
+  const bumps = trailBumps(course, m);
+  group.add(chunkedAll(trailMeshes(course, heightAt, m, keep, bumps), keep));
   group.add(forest(course, ground, cleared, heightAt, m, width, height, profile, keep));
   group.add(chunkedAll(houses(print.buildings, heightAt, m, width, keep), keep));
   group.add(powerLines(print.powerLines, heightAt, m, keep));
@@ -136,6 +137,8 @@ export function buildWorld(course, profile) {
   return {
     group,
     heightAt,
+    /** The bump of the trail under a place on the map (m) and how rough the trail is there (see trailBumps). */
+    bumpAt: bumps.at,
     dispose() { for (const d of disposables) d.dispose(); },
   };
 }
@@ -709,27 +712,36 @@ function wobble(along, seed) {
 }
 
 /** The trails: along the trail network's edges, wide or narrow as the map has them, each with its cross-section. */
-function trailMeshes(course, heightAt, m, keep) {
+function trailMeshes(course, heightAt, m, keep, bumps) {
   const part = () => ({ positions: [], uvs: [], index: [] });
   const parts = { wide: part(), narrow: part(), scooter: part() };
   course.graph.edges.forEach((edge, number) => {
     if (edge.points.length < 2) return;
-    const pts = smoothLine(edge.points);
-    // The kind as the map draws the trail (trailKinds.js); else as the trail picture says at its middle.
-    let kind = course.trailKinds?.[number];
-    if (!kind) {
-      const mid = pts[Math.floor(pts.length / 2)];
-      kind = course.trailAt(mid.x, mid.y).key === 'wide' ? 'wide' : 'narrow';
-    }
+    const kind = bumps.kinds[number];
     const wide = kind === 'wide';
     const scooter = kind === 'scooter';
     const out = parts[kind];
     const section = wide ? WIDE_SECTION : scooter ? SCOOTER_SECTION : NARROW_SECTION;
-    const half = wide ? WIDE_METERS / 2 : scooter ? SCOOTER_METERS / 2 : NARROW_METERS / 2;
+    // The smoothed line, each point with its distance along the trail (as the network measures it, so the bumps
+    // are where bumpAt says); a bumpy trail with a point every BUMP_STEP meters, so the bumps show.
+    const smooth = smoothLine(edge.points);
+    const pts = [];
+    const step = wide ? Infinity : BUMP_STEP;
+    for (let k = 0; k < smooth.length; k++) {
+      const along = edge.distances[k] * m;
+      if (k > 0) {
+        const prev = smooth[k - 1];
+        const before = edge.distances[k - 1] * m;
+        const n = Math.min(8, Math.floor((along - before) / step));
+        for (let j = 1; j < n; j++) {
+          const f = j / n;
+          pts.push({ x: prev.x + (smooth[k].x - prev.x) * f, y: prev.y + (smooth[k].y - prev.y) * f, along: before + (along - before) * f });
+        }
+      }
+      pts.push({ x: smooth[k].x, y: smooth[k].y, along });
+    }
     const first = out.positions.length / 3;
-    const alongs = [0];
-    for (let k = 1; k < pts.length; k++) alongs.push(alongs[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y) * m);
-    const total = alongs[alongs.length - 1];
+    const total = pts[pts.length - 1].along;
     const seed = number * 7.13;
     for (let k = 0; k < pts.length; k++) {
       const a = pts[Math.max(0, k - 1)];
@@ -737,23 +749,20 @@ function trailMeshes(course, heightAt, m, keep) {
       const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
       const nx = -(b.y - a.y) / length;
       const ny = (b.x - a.x) / length;
-      const along = alongs[k];
+      const along = pts[k].along;
       const fromEnd = Math.min(along, total - along);
-      // Wide: smooth and even, the banks shrinking near the ends. Narrow: a little wider and narrower, and a
-      // little up and down. A snowmobile track: bumpy, the bumps not the same on both sides, so one rocks.
+      // Wide: smooth and even, the banks shrinking near the ends. Narrow: a little wider and narrower, and
+      // bumpy. A snowmobile track: bumpier, the bumps not the same on both sides, so one rocks.
       const bank = wide ? Math.max(0, Math.min(1, fromEnd / BANK_FADE_METERS - 0.25)) : 1;
-      const spread = wide ? 1 : 1 + (scooter ? 0.12 : 0.22) * wobble(along, seed);
-      const shift = wide ? 0 : (scooter ? 0.2 : 0.12) * wobble(along * 0.7, seed + 9);
+      const spread = wide ? 1 : 1 + 0.12 * wobble(along, seed);
       for (const [side, up, u] of section) {
         const isBank = wide && Math.abs(side) > WIDE_METERS / 2 + 0.1;
-        const meters = side * spread + shift;
+        const meters = side * spread;
         const x = pts[k].x + nx * meters / m;
         const y = pts[k].y + ny * meters / m;
-        const inner = Math.max(0, 1 - Math.abs(side) / half);
         let lift = up;
         if (isBank) lift = 0.04 + (up - 0.04) * bank;
-        else if (scooter) lift = up + trailBumps(along, side, seed) * Math.min(1, inner * 2.5);
-        else if (!wide) lift = up + (0.05 * wobble(along * 1.6, seed + 3) + 0.035 * trailBumps(along * 1.3, side, seed)) * inner;
+        else if (!wide) lift = up + bumps.lift(number, along, side);
         out.positions.push(x * m, heightAt(x, y) + lift, y * m);
         out.uvs.push(u, along / (wide ? 6 : 3));
       }
@@ -786,15 +795,69 @@ function trailMeshes(course, heightAt, m, keep) {
   return group;
 }
 
+/** A bumpy trail has a point every this many meters along it, so its bumps show. */
+const BUMP_STEP = 0.4;
+/** How high the bumps are (m, up or down): a snowmobile track, a narrow trail. */
+const SCOOTER_BUMPS = 0.17;
+const NARROW_BUMPS = 0.1;
+
 /**
- * The bumps of a soft track (m, up or down): short waves along it, a little different on the left and the
- * right, as a snowmobile leaves them.
+ * The bumps of the soft trails, different each time the world is made: each trail gets its own waves (lengths,
+ * phases, how high), a little different on its left and right side. lift(edge, along, side) is the bump (m) at a
+ * place on a trail; at(x, y) the bump under a place on the map and how rough it is there (0 on a wide trail
+ * or off the trails), so the skier goes up and down and rocks over the same bumps one sees.
  */
-export function trailBumps(along, side, seed) {
-  const left = Math.sin(along * 2.3 + seed) * 0.6 + Math.sin(along * 4.1 + seed * 1.7) * 0.4;
-  const right = Math.sin(along * 2.3 + seed + 1.3) * 0.6 + Math.sin(along * 3.7 + seed * 0.9) * 0.4;
-  const t = Math.max(0, Math.min(1, side / (SCOOTER_METERS) + 0.5));
-  return 0.09 * (left * (1 - t) + right * t);
+function trailBumps(course, m) {
+  const edges = course.graph.edges;
+  const kinds = edges.map((edge, number) => {
+    let kind = course.trailKinds?.[number];
+    if (!kind) {
+      const mid = edge.points[Math.floor(edge.points.length / 2)];
+      kind = course.trailAt(mid.x, mid.y).key === 'wide' ? 'wide' : 'narrow';
+    }
+    return kind;
+  });
+  const waves = edges.map(() => {
+    const r = () => Math.random();
+    return {
+      height: 0.7 + r() * 0.6,
+      left: [[1.5 + r() * 1.5, r() * 7], [3.5 + r() * 3, r() * 7], [0.9 + r() * 0.6, r() * 7]],
+      right: [[1.5 + r() * 1.5, r() * 7], [3.5 + r() * 3, r() * 7], [0.9 + r() * 0.6, r() * 7]],
+    };
+  });
+  const wave = (list, along) => Math.sin(along * Math.PI * 2 / list[0][0] + list[0][1]) * 0.55
+    + Math.sin(along * Math.PI * 2 / list[1][0] + list[1][1]) * 0.3
+    + Math.sin(along * Math.PI * 2 / list[2][0] + list[2][1]) * 0.15;
+  const halfOf = (kind) => (kind === 'scooter' ? SCOOTER_METERS : NARROW_METERS) / 2;
+  const lift = (number, along, side) => {
+    const kind = kinds[number];
+    if (kind === 'wide') return 0;
+    const w = waves[number];
+    const half = halfOf(kind);
+    const t = Math.max(0, Math.min(1, side / (2 * half) + 0.5));
+    const inner = Math.max(0, Math.min(1, (1 - Math.abs(side) / half) * 2.5));
+    const size = (kind === 'scooter' ? SCOOTER_BUMPS : NARROW_BUMPS) * w.height;
+    return size * inner * (wave(w.left, along) * (1 - t) + wave(w.right, along) * t);
+  };
+  const none = { lift: 0, left: 0, right: 0, rough: 0 };
+  const at = (x, y) => {
+    const place = course.graph.nearest({ x, y });
+    if (!place) return none;
+    const kind = kinds[place.edge];
+    if (kind === 'wide') return none;
+    const edge = edges[place.edge];
+    // Which side of the trail's line the place is on, in meters.
+    const p = edge.pointAt(place.distance);
+    const q = edge.pointAt(place.distance + 1);
+    const cross = (q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x);
+    const offset = Math.sign(cross) * place.gap * m;
+    if (Math.abs(offset) > halfOf(kind) + 0.3) return none;
+    const along = place.distance * m;
+    // Under the skier, and under each ski (35 cm out each way).
+    return { lift: lift(place.edge, along, offset), left: lift(place.edge, along, offset - 0.35),
+      right: lift(place.edge, along, offset + 0.35), rough: kind === 'scooter' ? 1 : 0.45 };
+  };
+  return { kinds, lift, at };
 }
 
 /**

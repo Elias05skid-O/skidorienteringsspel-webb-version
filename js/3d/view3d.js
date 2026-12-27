@@ -3,7 +3,7 @@
 // the same as on the 2D map: this only shows it. The map in the holder is the race's own map drawing, turned so
 // the way the skier looks is up, as a skier turns the holder.
 import * as THREE from '../vendor/three.min.js';
-import { buildWorld, trailBumps } from './world.js';
+import { buildWorld } from './world.js';
 import { placeOf } from './places.js';
 import { SkierRig } from './skier3d.js';
 import { Snowfall, thumbCompass, RaceSounds, startPlace, finishCrowd, SkiTracks } from './extras.js';
@@ -179,21 +179,21 @@ export class FirstPersonView {
     const speedShare = Math.min(1, (race.skier.speedKmh || 0) / 25);
     this.bob += realSeconds * BOB_RATE * Math.PI * 2 * (speedShare > 0.05 ? 1 : 0);
     // On a bumpy track (a snowmobile track, less on a narrow one) the skier goes up and down and rocks side to
-    // side over the bumps, more the faster; a wide trail is smooth.
-    const rough = race.course.isScooter?.(p.x, p.y) ? 1 : race.trail?.key === 'narrow' ? 0.45 : 0;
-    this.rough = (this.rough ?? 0) + (rough - (this.rough ?? 0)) * (1 - Math.exp(-realSeconds / 0.4));
-    this.travel = (this.travel ?? 0) + (race.skier.speedKmh / 3.6) * realSeconds * race.tempo();
-    const bumpLeft = trailBumps(this.travel, -1, 0);
-    const bumpRight = trailBumps(this.travel, 1, 0);
-    const shake = this.rough * Math.min(1, speedShare * 1.6);
-    this.rock = (bumpLeft - bumpRight) * 0.5 * shake;
-    const target = ground + EYE_HEIGHT + Math.sin(this.bob) * BOB_METERS * speedShare + (bumpLeft + bumpRight) * 0.6 * shake;
+    // side over the bumps one sees in the track (world.bumpAt), more the faster; a wide trail is smooth.
+    const under = this.world.bumpAt(p.x, p.y);
+    const { left, right } = under;
+    this.rough = (this.rough ?? 0) + (under.rough - (this.rough ?? 0)) * (1 - Math.exp(-realSeconds / 0.3));
+    const rock = Math.atan2(left - right, 0.7) * 0.7;
+    this.rock = (this.rock ?? 0) + (rock - (this.rock ?? 0)) * (1 - Math.exp(-realSeconds / 0.08));
+    const target = ground + EYE_HEIGHT + Math.sin(this.bob) * BOB_METERS * speedShare;
     this.eyeY = this.eyeY == null ? target : this.eyeY + (target - this.eyeY) * (1 - Math.exp(-realSeconds / HEIGHT_SECONDS));
+    // The bumps at once, not smoothed away (the legs take some of them).
+    this.bumpLift = (this.bumpLift ?? 0) + (under.lift * 0.8 - (this.bumpLift ?? 0)) * (1 - Math.exp(-realSeconds / 0.06));
     const sway = this.rig.update(realSeconds, { speedKmh: race.skier.speedKmh, trail: race.trail?.key ?? 'none',
       braking: !!race.braking,
       grade: Number.isFinite(race.grade) ? race.grade : 0 });
     // Skating, the eyes go over to each side in turn.
-    this.camera.position.set(p.x * m + Math.cos(heading) * sway, this.eyeY, p.y * m + Math.sin(heading) * sway);
+    this.camera.position.set(p.x * m + Math.cos(heading) * sway, this.eyeY + this.bumpLift, p.y * m + Math.sin(heading) * sway);
     // Looking a little down, more so downhill, as a skier looks at the way ahead.
     const ahead = this.world.heightAt(p.x + Math.sin(heading) * 8 / m, p.y - Math.cos(heading) * 8 / m);
     const slope = Math.atan2(ahead - ground, 8);
