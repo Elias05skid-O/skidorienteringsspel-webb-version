@@ -6,6 +6,7 @@ import * as THREE from '../vendor/three.min.js';
 import { buildWorld } from './world.js';
 import { placeOf } from './places.js';
 import { SkierRig } from './skier3d.js';
+import { Snowfall, thumbCompass, RaceSounds } from './extras.js';
 
 /** The eyes are this high (m) above the snow. */
 const EYE_HEIGHT = 1.7;
@@ -42,10 +43,15 @@ export class FirstPersonView {
     this.bob = 0;
     this.eyeY = null;
     this.ready = false;
+    this.sounds = new RaceSounds();
+    this.punches = 0;
     this.onKey = (e) => {
+      this.sounds.wake();
       if (e.code === 'KeyK' && !e.repeat) this.lifted = !this.lifted;
     };
+    this.onTouch = () => this.sounds.wake();
     window.addEventListener('keydown', this.onKey);
+    window.addEventListener('pointerdown', this.onTouch);
     // Built a moment later, so the note is on the screen while the world is made.
     this.timer = setTimeout(() => this.build(), 30);
   }
@@ -67,6 +73,10 @@ export class FirstPersonView {
 
     this.world = buildWorld(this.course, this.place);
     this.scene.add(this.world.group);
+    if (this.place.snowfall !== 0) {
+      this.snow = new Snowfall();
+      this.scene.add(this.snow.points);
+    }
 
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.05, sky.fogFar + 60);
     this.camera.rotation.order = 'YXZ';
@@ -108,6 +118,10 @@ export class FirstPersonView {
       new THREE.MeshBasicMaterial({ map: this.holderTexture, fog: false }));
     this.holder.add(board, map);
     map.position.z = 0.002;
+    // The thumb compass, at the lower right corner of the map.
+    this.compass = thumbCompass();
+    this.compass.position.set(0.38, 0.38, 0.006);
+    this.holder.add(this.compass);
     this.rigScene.add(this.holder);
   }
 
@@ -153,7 +167,30 @@ export class FirstPersonView {
     this.camera.rotation.set(-0.08 + slope * 0.6, -heading, -sway * 0.25);
 
     this.dome.position.copy(this.camera.position);
+    this.snow?.update(realSeconds, this.camera.position);
     this.updateHolder(realSeconds);
+    // The compass's needle points north on the map as it is turned in the holder.
+    this.compass.userData.needle.rotation.z = race.cameraTurn ?? look;
+    this.sounds.skiing(speedShare, (this.rig.phase ?? 0) % 1);
+    // A control punched: the unit beeps, and the time shows for a moment.
+    const punched = race.progress.punchTimes.length;
+    if (punched > this.punches) this.sounds.beep();
+    this.punches = punched;
+    // The race's messages (a control taken, the way at the next junction) show in the middle of the view: on the
+    // map in the holder they would be too small to read.
+    const toastLeft = (race.toastUntil ?? 0) * 1000 - performance.now();
+    if (race.toast && race.toast !== this.toastShown && toastLeft > 0) {
+      this.hint.textContent = race.toast;
+      this.hint.classList.remove('faded');
+      this.hintUntil = performance.now() + Math.max(1500, toastLeft);
+    }
+    this.toastShown = race.toast;
+    // A little wider at speed, so the speed is felt.
+    const fov = 70 + 8 * speedShare;
+    if (Math.abs(this.camera.fov - fov) > 0.05) {
+      this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-realSeconds / 0.6));
+      this.camera.updateProjectionMatrix();
+    }
     if (this.hintUntil && performance.now() > this.hintUntil) {
       this.hint.classList.add('faded');
       this.hintUntil = 0;
@@ -184,6 +221,9 @@ export class FirstPersonView {
   dispose() {
     clearTimeout(this.timer);
     window.removeEventListener('keydown', this.onKey);
+    window.removeEventListener('pointerdown', this.onTouch);
+    this.sounds.dispose();
+    this.snow?.dispose();
     if (this.onResize) window.removeEventListener('resize', this.onResize);
     this.world?.dispose();
     this.rig?.dispose();

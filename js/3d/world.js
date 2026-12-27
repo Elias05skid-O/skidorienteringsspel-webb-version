@@ -789,7 +789,7 @@ function forest(course, ground, cleared, heightAt, m, width, height, profile, ke
             shape = random() < (profile.trees.spruce ?? 0.5) ? 'spruce' : 'pine';
             size = 0.8 + random() * 2.6;
           } else if (thing === 'tuft') {
-            size = 0.5 + random() * 0.6;
+            size = 0.25 + random() * 0.3;
           } else {
             size = 0.8 + random() * 0.5;
           }
@@ -1049,6 +1049,24 @@ function powerLines(lines, heightAt, m, keep) {
   return group;
 }
 
+/** A control's number, black on white, for the plate by the punching unit. */
+function numberTexture(text) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 88;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, 128, 88);
+  g.fillStyle = '#111';
+  g.font = 'bold 64px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, 64, 47);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
 /** A text on a banner, as a texture. */
 function bannerTexture(text, keep) {
   const canvas = document.createElement('canvas');
@@ -1089,23 +1107,48 @@ function courseMarks(course, heightAt, m, keep) {
   flagTexture.colorSpace = THREE.SRGBColorSpace;
   const flagMaterial = keep(new THREE.MeshLambertMaterial({ map: flagTexture, side: THREE.DoubleSide }));
   const poleMaterial = keep(new THREE.MeshLambertMaterial({ color: 0x777777 }));
-  const flagGeometry = keep(new THREE.PlaneGeometry(0.45, 0.45));
-  const poleGeometry = keep(new THREE.CylinderGeometry(0.02, 0.02, 1.3, 6));
-  for (const p of controls) {
+  // A ski-O control: the flag (a prism of three orange and white squares) hung on a stand beside the trail, the
+  // punching unit (orange, with its red light) on a stake, and a plate with the control's number, as at a race.
+  const flagGeometry = keep(new THREE.PlaneGeometry(0.4, 0.4));
+  const poleGeometry = keep(new THREE.CylinderGeometry(0.02, 0.025, 1.6, 6));
+  const armGeometry = keep(new THREE.CylinderGeometry(0.012, 0.012, 0.45, 5));
+  const unitGeometry = keep(new THREE.BoxGeometry(0.09, 0.13, 0.05));
+  const unitMaterial = keep(new THREE.MeshLambertMaterial({ color: 0xf07a12 }));
+  const lightMaterial = keep(new THREE.MeshBasicMaterial({ color: 0xff2a2a }));
+  const lightGeometry = keep(new THREE.SphereGeometry(0.012, 6, 4));
+  const stakeGeometry = keep(new THREE.CylinderGeometry(0.018, 0.018, 1.1, 6));
+  const plateGeometry = keep(new THREE.PlaneGeometry(0.16, 0.11));
+  controls.forEach((p, index) => {
     const stand = new THREE.Group();
     const pole = new THREE.Mesh(poleGeometry, poleMaterial);
-    pole.position.y = 0.65;
-    stand.add(pole);
+    pole.position.y = 0.8;
+    const arm = new THREE.Mesh(armGeometry, poleMaterial);
+    arm.rotation.z = Math.PI / 2;
+    arm.position.set(0.2, 1.55, 0);
+    stand.add(pole, arm);
     for (let k = 0; k < 3; k++) {
       const flag = new THREE.Mesh(flagGeometry, flagMaterial);
       const angle = (k / 3) * Math.PI * 2;
-      flag.position.set(Math.sin(angle) * 0.13, 1.0, Math.cos(angle) * 0.13);
+      flag.position.set(0.4 + Math.sin(angle) * 0.115, 1.3, Math.cos(angle) * 0.115);
       flag.rotation.y = angle;
       stand.add(flag);
     }
+    // The punching unit on its own stake, a step from the flag, with the number plate under it.
+    const stake = new THREE.Mesh(stakeGeometry, poleMaterial);
+    stake.position.set(-0.6, 0.55, 0);
+    const unit = new THREE.Mesh(unitGeometry, unitMaterial);
+    unit.position.set(-0.6, 1.15, 0);
+    const light = new THREE.Mesh(lightGeometry, lightMaterial);
+    light.position.set(-0.6, 1.2, 0.03);
+    const plateMaterial = keep(new THREE.MeshLambertMaterial({ map: keep(numberTexture(String(index + 1))),
+      side: THREE.DoubleSide }));
+    const plate = new THREE.Mesh(plateGeometry, plateMaterial);
+    plate.position.set(-0.6, 0.98, 0.03);
+    stand.add(stake, unit, light, plate);
     stand.position.set(p.x * m, heightAt(p.x, p.y), p.y * m);
+    stand.rotation.y = index * 1.7;
     group.add(stand);
-  }
+  });
   // Arches: two posts and a banner, across the way from the start to the first control (and into the finish).
   const arch = (p, toward, text) => {
     const a = new THREE.Group();
