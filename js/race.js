@@ -67,7 +67,11 @@ const STICK_REACH = 0.36;
 /** The touch stick counts as let go this close to the middle, as a share of the reach. */
 const STICK_DEAD_ZONE = 0.15;
 /** In 3D (first person): how fast the arrow keys turn, in radians per second. */
-const LOOK_TURN_SPEED = 1.5;
+const LOOK_TURN_SPEED = 0.8;
+/** In 3D: ↓ / S turns round, this fast (radians per second). */
+const LOOK_TURN_ROUND_SPEED = 4.5;
+/** In 3D the speed is this share of that on the 2D map: in 3D one sees how fast it goes. */
+const FIRST_PERSON_SPEED = 0.9;
 /** In 3D: skiing a trail without turning, the eyes follow its bends this smoothly (seconds). */
 const LOOK_FOLLOW_SECONDS = 0.15;
 /** In 3D: the map holder shows this many meters across. */
@@ -1158,6 +1162,15 @@ class Race {
   skiFirstPerson(at, trail, seconds) {
     let turn = this.held('ArrowRight', 'KeyD') - this.held('ArrowLeft', 'KeyA');
     let go = this.held('ArrowUp', 'KeyW') > 0;
+    // ↓ / S: turn round (once per press), quickly but smoothly.
+    const back = this.held('ArrowDown', 'KeyS') > 0 || (this.stick?.y ?? 0) > 0.6;
+    if (back && !this.backHeld) this.turnRoundLeft = (this.turnRoundLeft || 0) + Math.PI;
+    this.backHeld = back;
+    if (this.turnRoundLeft > 0) {
+      const step = Math.min(this.turnRoundLeft, LOOK_TURN_ROUND_SPEED * seconds);
+      this.lookHeading += step;
+      this.turnRoundLeft -= step;
+    }
     let share = 1;
     const stickLength = this.stick ? Math.hypot(this.stick.x, this.stick.y) : 0;
     if (turn === 0 && !go && stickLength > STICK_DEAD_ZONE) {
@@ -1176,14 +1189,19 @@ class Race {
     }
     const grade = this.gradeAt(at, dirX, dirY);
     if (this.started && !this.finished) {
-      this.skier.advance(dirX, dirY, this.speed(trail, grade) * share, seconds, this.course.metersPerPixel,
-        this.course.width, this.course.height);
+      this.skier.advance(dirX, dirY, this.speed(trail, grade) * share * FIRST_PERSON_SPEED, seconds,
+        this.course.metersPerPixel, this.course.width, this.course.height);
       this.keepOutOfWater(at);
-      if (go && turn === 0 && trail !== TrailType.NONE) {
-        // The way along the trail over the last metres (as the arrow on the map), not the heading of this frame,
-        // which the help to keep on the trail nudges this way and that.
-        const off = (this.shownHeading ?? this.skier.heading) - this.lookHeading;
-        this.lookHeading += Math.atan2(Math.sin(off), Math.cos(off)) * (1 - Math.exp(-seconds / LOOK_FOLLOW_SECONDS));
+      if (go && turn === 0 && !(this.turnRoundLeft > 0) && trail !== TrailType.NONE) {
+        // Only while the help to keep on the trail is steering (the way skied is not the way one looks): turned
+        // clearly off the trail, the help lets go and one cuts across, looking where one goes. The eyes follow
+        // the way along the trail over the last metres (as the arrow on the map), not the heading of this frame,
+        // which the help nudges this way and that.
+        const bent = Math.abs(angleBetween(this.lookHeading, this.skier.heading)) > 0.03;
+        if (bent) {
+          const way = this.shownHeading ?? this.skier.heading;
+          this.lookHeading += angleBetween(this.lookHeading, way) * (1 - Math.exp(-seconds / LOOK_FOLLOW_SECONDS));
+        }
       }
     }
     return grade;
@@ -1356,10 +1374,10 @@ class Race {
             + 'Q / E fart  ·  + / − tempo  ·  R börja om'];
     } else if (this.firstPerson) {
       this.help = touch
-        ? ['3D: spaken framåt åker, åt sidorna svänger  ·  ta kontrollerna i ordning',
+        ? ['3D: spaken framåt åker, åt sidorna svänger, bakåt vänder  ·  ta kontrollerna i ordning',
           'Spaken framåt = åk, åt sidan = sväng  ·  kartan sitter i kartstället']
-        : ['3D: ↑ åk  ·  ← → sväng  ·  ta kontrollerna i ordning',
-          '↑ / W åk  ·  ← → / A D sväng  ·  K lyft kartan  ·  scrolla för kartans zoom  ·  R börja om'];
+        : ['3D: ↑ åk  ·  ← → sväng  ·  ↓ vänd  ·  ta kontrollerna i ordning',
+          '↑ / W åk  ·  ← → / A D sväng (håll ut från spåret för att gena)  ·  ↓ / S vänd  ·  K lyft kartan  ·  R börja om'];
     } else {
       this.help = touch
         ? ['Styr med spaken nere till vänster  ·  ta kontrollerna i ordning',
