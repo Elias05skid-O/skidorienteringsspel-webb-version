@@ -55,9 +55,11 @@ export const isSprint = (course) => /\bsprint\b/i.test(course.name ?? '');
 /** How often, in race seconds, the way skied is recorded in a competition (see recordRoute). */
 export const ROUTE_STEP = 0.5;
 const DEFAULT_TEMPO_INDEX = 2;
-/** In 3D the race goes nearer real time, so it looks as skiing does: 1.5× at first, + / − change it. */
-const FIRST_PERSON_TEMPOS = [1, 1.5, 2, 3, 4];
-const FIRST_PERSON_TEMPO_INDEX = 1;
+/**
+ * In 3D the race goes nearer real time, so it looks as skiing does. Q / E (the effort) set the tempo too: 1.5× at
+ * 50 %, twice as fast for each 50 % more (3× at 100 %), half as fast for each 50 % less.
+ */
+const FIRST_PERSON_TEMPO = 1.5;
 const MAX_FRAME_SECONDS = 0.1;
 const START_TRAIL_DISTANCE = 60;
 /** A control or finish off the trails is taken this much (pixels) further away than the nearest trail. */
@@ -302,7 +304,6 @@ class Race {
     this.stop = () => this.close();
     /** In 3D: seen with the skier's own eyes (view3d.js), steered as one turns and goes; the map in the holder. */
     this.firstPerson = !!options.firstPerson && mode === SkiingMode.FREE && !this.player;
-    if (this.firstPerson) this.tempoIndex = FIRST_PERSON_TEMPO_INDEX;
 
     this.buildDom(root);
     this.startOver();
@@ -704,11 +705,12 @@ class Race {
 
   faster() {
     if (this.fair) return;
-    this.tempoIndex = Math.min(this.tempos().length - 1, this.tempoIndex + 1);
+    if (this.firstPerson) return;
+    this.tempoIndex = Math.min(TEMPOS.length - 1, this.tempoIndex + 1);
   }
 
   slower() {
-    if (this.fair) return;
+    if (this.fair || this.firstPerson) return;
     this.tempoIndex = Math.max(0, this.tempoIndex - 1);
   }
 
@@ -1019,17 +1021,13 @@ class Race {
   tempo() {
     if (this.erg) return 1;
     if (this.managed || this.fair) return TEMPOS[DEFAULT_TEMPO_INDEX];
-    if (this.firstPerson) return FIRST_PERSON_TEMPOS[this.tempoIndex];
+    if (this.firstPerson) return Math.round(FIRST_PERSON_TEMPO * 2 ** ((this.effort - 50) / 50) * 100) / 100;
     if (this.touch) {
       // Evenly in steps: each 10 % up goes the same share faster, from 2× at 10 % to 16× at 100 %.
       const share = (this.effort - TOUCH_MIN) / (100 - TOUCH_MIN);
       return TOUCH_SLOWEST_TEMPO * (TOUCH_FASTEST_TEMPO / TOUCH_SLOWEST_TEMPO) ** share;
     }
-    return this.tempos()[this.tempoIndex];
-  }
-
-  tempos() {
-    return this.firstPerson ? FIRST_PERSON_TEMPOS : TEMPOS;
+    return TEMPOS[this.tempoIndex];
   }
 
   /**
@@ -1499,7 +1497,7 @@ class Race {
         ? ['3D: spaken framåt åker, åt sidorna svänger, bakåt vänder  ·  ta kontrollerna i ordning',
           'Spaken framåt = åk, åt sidan = sväng  ·  kartan sitter i kartstället']
         : ['3D: ↑ åk (spåret följs av sig själv)  ·  tryck ← → välj väg i korsningen  ·  håll ← → gena  ·  ↓ vänd',
-          '↑ / W åk  ·  tryck ← → väg i nästa korsning  ·  håll ← → ut ur spåret och styr  ·  ↓ / S vänd  ·  K läs kartan (halv fart)  ·  R börja om'];
+          '↑ / W åk  ·  tryck ← → väg i nästa korsning  ·  håll ← → ut ur spåret och styr  ·  ↓ / S vänd  ·  K läs kartan (halv fart)  ·  Q / E kraft och tempo  ·  R börja om'];
     } else {
       this.help = touch
         ? ['Styr med spaken nere till vänster  ·  ta kontrollerna i ordning',
