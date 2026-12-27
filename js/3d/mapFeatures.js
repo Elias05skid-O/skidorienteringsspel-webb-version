@@ -99,6 +99,8 @@ export function readBlackPrint(rgba, width, height, metersPerPixel) {
 
   const buildings = [];
   const building = new Uint8Array(n);
+  // Thick black lines that are not houses: roads (a solid black line on the map is a road, straight or not).
+  const road = new Uint8Array(n);
   const m2 = metersPerPixel * metersPerPixel;
   for (const pixels of members) {
     const area = pixels.length * m2;
@@ -120,12 +122,20 @@ export function readBlackPrint(rgba, width, height, metersPerPixel) {
         const [r, g, b] = [rgba[k * 4], rgba[k * 4 + 1], rgba[k * 4 + 2]];
         if ((b > r + 30 && b < 160 && g < 120) || (r > 150 && g < 60 && b < 60)) foreign++;
       }
-      for (const k of [i - 1, i + 1, i - width, i + width]) if (k >= 0 && k < n && black[k] && owner[k] < 0) touching++;
+      for (const k of [i - 1, i + 1, i - width, i + width]) if (k >= 0 && k < n && black[k] && owner[k] !== owner[i]) touching++;
     }
     const onPaper = ring > 0 && ringWhite / ring > 0.8;
     if (foreign > ring * 0.1) continue;
     if (onPaper && (fill < 0.8 || long > 2.5 || area > 300)) continue;
-    if (long > 6 && fill > 0.6) continue; // a thick straight line: a road, not a house
+    // A thick line, straight or winding: a road, not a house. It is long for how thick it is (its deepest pixel
+    // is half its width), and not wide.
+    let deepest = 0;
+    for (const i of pixels) deepest = Math.max(deepest, depth[i]);
+    const thick = 2 * deepest;
+    if ((long > 6 && fill > 0.6) || (thick * metersPerPixel < 14 && pixels.length / (thick * thick) > 6)) {
+      if (!onPaper) for (const i of pixels) road[i] = 1;
+      continue;
+    }
     // A small piece with a black line going on from it: a tick on a line (a railway, a power line), not a house.
     if (area < 150 && touching >= 2) continue;
     let top = height; let bottom = 0; let left = width; let right = 0;
@@ -133,7 +143,8 @@ export function readBlackPrint(rgba, width, height, metersPerPixel) {
       const x = i % width; const y = (i - x) / width;
       top = Math.min(top, y); bottom = Math.max(bottom, y); left = Math.min(left, x); right = Math.max(right, x);
     }
-    buildings.push({ pixels, rect: fill > 0.8 && long < 4 ? rect : null, box: [left, top, right, bottom] });
+    buildings.push({ pixels, rect: fill > 0.8 && long < 4 ? rect : null, box: [left, top, right, bottom],
+      thin: thick * metersPerPixel < 9 });
   }
   // Text (a title, a name on the map): letters in a row on the same line at the bottom, close together and about
   // as high. Houses (turned this way and that, of all sizes) are not as even.
@@ -151,9 +162,62 @@ export function readBlackPrint(rgba, width, height, metersPerPixel) {
   }
   for (let k = buildings.length - 1; k >= 0; k--) if (text.has(buildings[k])) buildings.splice(k, 1);
   for (const b of buildings) for (const i of b.pixels) building[i] = 1;
+  // The other thick black lines are roads too (thin ones are fences, north lines and the like): what is at
+  // least 3 pixels thick, grown out to the line's edges.
+  let edge = [];
+  const seen = new Uint8Array(n);
+  for (let s = 0; s < n; s++) {
+    if (depth[s] < 2 || building[s] || road[s] || seen[s]) continue;
+    // A piece of such thick black: a road only if long (a small black square is a small house or a sign).
+    const part = [];
+    let x0 = width; let x1 = 0; let y0 = height; let y1 = 0;
+    seen[s] = 1;
+    stack.push(s);
+    while (stack.length) {
+      const i = stack.pop();
+      part.push(i);
+      const x = i % width; const y = (i - x) / width;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      for (const k of [i - 1, i + 1, i - width, i + width]) {
+        if (k < 0 || k >= n || Math.abs((k % width) - x) > 1) continue;
+        if (depth[k] >= 2 && !building[k] && !seen[k]) { seen[k] = 1; stack.push(k); }
+      }
+    }
+    if (Math.hypot(x1 - x0, y1 - y0) * metersPerPixel < 25) continue;
+    for (const i of part) if (!road[i]) { road[i] = 1; edge.push(i); }
+  }
+  for (let step = 0; step < 2; step++) {
+    const next = [];
+    for (const i of edge) {
+      const x = i % width;
+      for (const k of [i - 1, i + 1, i - width, i + width]) {
+        if (k < 0 || k >= n || Math.abs((k % width) - x) > 1) continue;
+        if (black[k] && !road[k] && !building[k]) { road[k] = 1; next.push(k); }
+      }
+    }
+    edge = next;
+  }
+  // A short piece of road between two crossings looks like a small house: thin, and joined to roads (a house is
+  // not drawn joined to one).
+  for (let round = 0; round < 4; round++) {
+    let changed = false;
+    for (let k = buildings.length - 1; k >= 0; k--) {
+      const b = buildings[k];
+      if (!b.thin) continue;
+      let contact = 0;
+      for (const i of b.pixels) {
+        for (const j of [i - 1, i + 1, i - width, i + width]) if (j >= 0 && j < n && road[j]) { contact++; break; }
+      }
+      if (contact < 2) continue;
+      for (const i of b.pixels) { road[i] = 1; building[i] = 0; }
+      buildings.splice(k, 1);
+      changed = true;
+    }
+    if (!changed) break;
+  }
 
   const { roads, powerLines } = straightLines(black, building, width, height, metersPerPixel);
-  return { buildings, roads, powerLines, building };
+  return { buildings, roads, powerLines, building, road };
 }
 
 /** The rectangle round a piece of pixels, turned along its longest way. */

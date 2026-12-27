@@ -117,7 +117,9 @@ export class FirstPersonView {
     this.resize();
     this.onResize = () => this.resize();
     window.addEventListener('resize', this.onResize);
-    this.hint.textContent = '↑ åk  ·  mellanslag bromsa  ·  tryck ← → välj väg  ·  håll ← → gena  ·  ↓ vänd  ·  K läs kartan';
+    this.hint.textContent = this.race.followTrails
+      ? '↑ åk  ·  mellanslag bromsa  ·  tryck ← → välj väg  ·  håll ← → gena  ·  ↓ vänd  ·  K läs kartan'
+      : '↑ åk  ·  ← → styr  ·  mellanslag bromsa  ·  ↓ vänd  ·  K läs kartan  ·  T följ spåren';
     this.hintUntil = performance.now() + 8000;
     this.ready = true;
   }

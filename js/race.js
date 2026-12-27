@@ -90,6 +90,11 @@ const FP_JOIN_ANGLE = 50 * Math.PI / 180;
  */
 const PLOUGH_METERS_PER_SECOND2 = 1.4;
 const GRAVITY = 9.81;
+/**
+ * In 3D: whether ↑ follows the trails by itself (true), or one steers all the way (false). T switches it while
+ * skiing; this is how a 3D race begins.
+ */
+const FP_FOLLOW_TRAILS = false;
 /** In 3D on a trail, the skier's place is the trail's line smoothed over this far (m) each way. */
 const FP_SMOOTH_METERS = 8;
 /** In 3D: ↓ / S turns round, this fast (radians per second). */
@@ -656,6 +661,7 @@ class Race {
         case 'ArrowUp': case 'KeyW': this.directionPressed(0, -1); break;
         case 'ArrowDown': case 'KeyS': this.directionPressed(0, 1); break;
         case 'KeyR': if (!this.managed) this.startOver(); break;
+        case 'KeyT': this.switchFollowTrails(); break;
         case 'KeyF': if (this.fullscreenButton && canFullscreen()) toggleFullscreen(); break;
         case 'Escape':
           if (this.menuItems) this.toggleCornerMenu();
@@ -832,6 +838,25 @@ class Race {
   }
 
   // ---------------------------------------------------------------- the race
+
+  /** In 3D: whether the trails are followed by themselves (T switches it). */
+  get followTrails() {
+    return this.followTrailsChosen ?? FP_FOLLOW_TRAILS;
+  }
+
+  /** In 3D: T, following the trails by itself on or off. */
+  switchFollowTrails() {
+    if (!this.firstPerson) return;
+    this.followTrailsChosen = !this.followTrails;
+    if (!this.followTrails && this.fp) {
+      this.fp.onTrail = false;
+      this.fp.waiting = false;
+      this.fp.canJoin = true;
+    }
+    this.showMessage(this.followTrails ? 'Följ spåren på: ↑ följer spåret, ← → väljer väg (T stänger av)'
+      : 'Följ spåren av: du styr själv med ← → (T slår på)', 3);
+    this.updateHelp();
+  }
 
   get finished() {
     return this.progress.finished;
@@ -1221,7 +1246,7 @@ class Race {
     const reading = this.view3d?.lifted ? READING_SPEED : 1;
     const factor = share * FIRST_PERSON_SPEED * reading;
 
-    if (!fp.onTrail && fp.canJoin !== false) this.joinTrail(at, fp);
+    if (!fp.onTrail && fp.canJoin !== false && this.followTrails) this.joinTrail(at, fp);
     if (!fp.canJoin) {
       const place = this.course.graph.nearest(at);
       if (!place || place.gap * m > FP_JOIN_METERS + 1.5) fp.canJoin = true;
@@ -1550,8 +1575,11 @@ class Race {
       this.help = touch
         ? ['3D: spaken framåt åker, åt sidorna svänger, bakåt vänder  ·  ta kontrollerna i ordning',
           'Spaken framåt = åk, åt sidan = sväng  ·  kartan sitter i kartstället']
-        : ['3D: ↑ åk (spåret följs av sig själv)  ·  tryck ← → välj väg i korsningen  ·  håll ← → gena  ·  ↓ vänd',
-          '↑ / W åk  ·  mellanslag bromsa (plog)  ·  tryck ← → väg i nästa korsning  ·  håll ← → ut ur spåret och styr  ·  ↓ / S vänd  ·  K läs kartan (halv fart)  ·  Q / E kraft och tempo  ·  R börja om'];
+        : this.followTrails
+          ? ['3D: ↑ åk (spåret följs av sig själv)  ·  tryck ← → välj väg i korsningen  ·  håll ← → gena  ·  ↓ vänd',
+            '↑ / W åk  ·  mellanslag bromsa (plog)  ·  tryck ← → väg i nästa korsning  ·  håll ← → ut ur spåret och styr  ·  ↓ / S vänd  ·  K läs kartan (halv fart)  ·  T följ spåren av  ·  Q / E kraft och tempo  ·  R börja om']
+          : ['3D: ↑ åk  ·  ← → styr  ·  ↓ vänd  ·  mellanslag bromsa  ·  ta kontrollerna i ordning',
+            '↑ / W åk  ·  ← → / A D styr  ·  mellanslag bromsa (plog)  ·  ↓ / S vänd  ·  K läs kartan (halv fart)  ·  T följ spåren på  ·  Q / E kraft och tempo  ·  R börja om'];
     } else {
       this.help = touch
         ? ['Styr med spaken nere till vänster  ·  ta kontrollerna i ordning',

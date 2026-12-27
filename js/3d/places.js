@@ -8,7 +8,7 @@ const DEFAULT = {
   name: 'Vinterskog',
   trees: { spruce: 0.6, pine: 0.4 },
   treeHeight: [7, 16],
-  spacing: [6, 0, 22, 4.5, 3.5, 2.8, 12, 0, 0, 0, 6, 22],
+  spacing: [6, 0, 22, 4.5, 3.5, 2.8, 12, 0, 0, 0, 6, 22, 0],
   snow: {
     forest: [238, 242, 247],
     open: [246, 248, 251],
@@ -17,6 +17,7 @@ const DEFAULT = {
     marshStripe: [218, 228, 238],
     yard: [244, 246, 249],
     road: [196, 192, 190],
+    gravel: [178, 168, 152],
     trailEdge: [235, 239, 245],
     groomed: [222, 229, 237],
   },
@@ -32,7 +33,7 @@ const ARVIDSJAUR = {
   name: 'Arvidsjaur',
   trees: { pine: 0.85, spruce: 0.15 },
   treeHeight: [9, 17],
-  spacing: [8.5, 0, 25, 5.5, 4.5, 3.5, 14, 0, 0, 0, 8.5, 25],
+  spacing: [8.5, 0, 25, 5.5, 4.5, 3.5, 14, 0, 0, 0, 8.5, 25, 0],
   sky: { ...DEFAULT.sky, sunHeight: 0.18, fogFar: 360 },
 };
 

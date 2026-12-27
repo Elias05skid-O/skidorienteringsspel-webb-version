@@ -45,7 +45,7 @@ function paintLine(mask, width, height, line, half, value) {
 
 /** What the map shows at a pixel, for the ground and the trees. */
 const Ground = { FOREST: 0, OPEN: 1, ROUGH_OPEN: 2, SLOW: 3, WALK: 4, FIGHT: 5, MARSH: 6, WATER: 7, PAVED: 8,
-  BUILDING: 9, LINE: 10, YARD: 11 };
+  BUILDING: 9, LINE: 10, YARD: 11, GRAVEL: 12 };
 
 /**
  * The small things on the ground (meters between them, by Ground; none where left out): young trees (the
@@ -103,7 +103,9 @@ export function buildWorld(course, profile) {
   const print = readBlackPrint(rgba, width, height, m);
   for (let i = 0; i < ground.length; i++) if (ground[i] === Ground.BUILDING && !print.building[i]) ground[i] = Ground.LINE;
   fillLines(ground, width, height);
-  for (const road of print.roads) paintLine(ground, width, height, road, road.half + 1, Ground.PAVED);
+  // A solid black line is a road: a gravel road with some snow on it (going on it is as off the trails).
+  for (const road of print.roads) paintLine(ground, width, height, road, road.half + 1, Ground.GRAVEL);
+  for (let i = 0; i < ground.length; i++) if (print.road[i]) ground[i] = Ground.GRAVEL;
   // Under power lines the forest is cleared.
   const cleared = new Uint8Array(width * height);
   for (const line of print.powerLines) paintLine(cleared, width, height, line, POWER_LINE_CLEARING / m, 1);
@@ -120,12 +122,14 @@ export function buildWorld(course, profile) {
   const groundTexture = keep(groundImage(ground, lakes, course.trailTypes, width, height, profile));
   const groundMesh = groundMeshFrom(heights, width, height, m, keep);
   groundMesh.material = keep(new THREE.MeshLambertMaterial({ map: groundTexture }));
-  group.add(groundMesh);
+  // The big meshes (the ground, the trails, the groomed areas, the houses) are cut in squares, so that only the
+  // squares in front of the skier and near enough are drawn, not the whole map behind and far away.
+  group.add(chunked(groundMesh, keep));
 
-  group.add(groomedAreas(course, heightAt, m, width, height, keep));
-  group.add(trailMeshes(course, heightAt, m, keep));
+  group.add(chunkedAll(groomedAreas(course, heightAt, m, width, height, keep), keep));
+  group.add(chunkedAll(trailMeshes(course, heightAt, m, keep), keep));
   group.add(forest(course, ground, cleared, heightAt, m, width, height, profile, keep));
-  group.add(houses(print.buildings, heightAt, m, width, keep));
+  group.add(chunkedAll(houses(print.buildings, heightAt, m, width, keep), keep));
   group.add(powerLines(print.powerLines, heightAt, m, keep));
   group.add(courseMarks(course, heightAt, m, keep));
 
@@ -314,6 +318,63 @@ function groundHeights(course, lakes, width, height) {
   };
 }
 
+/** The size of the squares the big meshes are cut in (m): small enough that most are out of sight. */
+const DRAW_CHUNK_METERS = 80;
+
+/**
+ * A mesh cut in squares (DRAW_CHUNK_METERS) by where its triangles are: a group of meshes sharing the
+ * vertices, each with its own triangles and its own bounds, so the renderer leaves out those behind the camera
+ * or beyond its far end.
+ */
+function chunked(mesh, keep) {
+  const g = mesh.geometry;
+  const pos = g.attributes.position;
+  if (!pos || pos.count === 0) return mesh;
+  const index = g.index ? g.index.array : null;
+  const triangles = index ? index.length / 3 : pos.count / 3;
+  const buckets = new Map();
+  for (let t = 0; t < triangles; t++) {
+    const a = index ? index[t * 3] : t * 3;
+    const b = index ? index[t * 3 + 1] : t * 3 + 1;
+    const c = index ? index[t * 3 + 2] : t * 3 + 2;
+    const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
+    const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+    const key = `${Math.floor(cx / DRAW_CHUNK_METERS)},${Math.floor(cz / DRAW_CHUNK_METERS)}`;
+    let list = buckets.get(key);
+    if (!list) buckets.set(key, list = []);
+    list.push(a, b, c);
+  }
+  if (buckets.size <= 1) return mesh;
+  const group = new THREE.Group();
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  for (const list of buckets.values()) {
+    const part = keep(new THREE.BufferGeometry());
+    for (const name of Object.keys(g.attributes)) part.setAttribute(name, g.attributes[name]);
+    part.setIndex(new THREE.BufferAttribute(new Uint32Array(list), 1));
+    box.makeEmpty();
+    for (const i of list) box.expandByPoint(v.fromBufferAttribute(pos, i));
+    part.boundingBox = box.clone();
+    part.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    const piece = new THREE.Mesh(part, mesh.material);
+    piece.renderOrder = mesh.renderOrder;
+    group.add(piece);
+  }
+  return group;
+}
+
+/** Every plain mesh in a group cut in squares (see chunked). */
+function chunkedAll(group, keep) {
+  for (const child of [...group.children]) {
+    if (!child.isMesh || child.isInstancedMesh) continue;
+    const parts = chunked(child, keep);
+    if (parts === child) continue;
+    group.remove(child);
+    group.add(parts);
+  }
+  return group;
+}
+
 function groundMeshFrom(heights, width, height, m, keep) {
   const { columns, rows, step, grid } = heights;
   const positions = new Float32Array(columns * rows * 3);
@@ -375,6 +436,10 @@ function groundImage(ground, lakes, trailTypes, width, height, profile) {
         if ((y >> 1) % 5 === 0) c = snow.marshStripe;
       }
       else if (ground[i] === Ground.PAVED || ground[i] === Ground.BUILDING) c = snow.road;
+      else if (ground[i] === Ground.GRAVEL) {
+        // Gravel through thin, packed snow: brown-grey, flecked with white, two wheel tracks a little darker.
+        c = random() < 0.35 ? snow.forest : snow.gravel;
+      }
       const t = trailTypes[i];
       let n = (random() - 0.5) * 10;
       if (t === 3 || t === 4) {
