@@ -6,7 +6,7 @@ import * as THREE from '../vendor/three.min.js';
 import { buildWorld } from './world.js';
 import { placeOf } from './places.js';
 import { SkierRig } from './skier3d.js';
-import { Snowfall, thumbCompass, RaceSounds } from './extras.js';
+import { Snowfall, thumbCompass, RaceSounds, startPlace, finishCrowd, SkiTracks } from './extras.js';
 
 /** The eyes are this high (m) above the snow. */
 const EYE_HEIGHT = 1.7;
@@ -73,6 +73,27 @@ export class FirstPersonView {
 
     this.world = buildWorld(this.course, this.place);
     this.scene.add(this.world.group);
+    // The start (its clock, gate and flags), the people at the finish, and one's own tracks off the trails.
+    const m = this.course.metersPerPixel;
+    const meters = (x, z) => this.world.heightAt(x / m, z / m);
+    const layout = this.race.layout;
+    this.start = startPlace(layout.start, layout.startHeading ?? 0, this.world.heightAt, m);
+    this.scene.add(this.start.group);
+    const last = layout.controls[layout.controls.length - 1] ?? layout.start;
+    // People and posts stand a few meters from the trails' lines (the finish area may be all trail on the map).
+    const free = (x, y) => {
+      const ix = Math.round(x);
+      const iy = Math.round(y);
+      if (ix < 0 || iy < 0 || ix >= this.course.width || iy >= this.course.height) return false;
+      const near = this.course.graph.nearest({ x, y });
+      return (!near || near.gap * m > 3.6) && !this.course.isBlocked(ix, iy);
+    };
+    this.crowd = finishCrowd(layout.finish, Math.atan2(layout.finish.x - last.x, last.y - layout.finish.y),
+      this.world.heightAt, m, free);
+    this.scene.add(this.crowd.group);
+    this.tracks = new SkiTracks();
+    this.tracks.heightAt = meters;
+    this.scene.add(this.tracks.mesh);
     if (this.place.snowfall !== 0) {
       this.snow = new Snowfall();
       this.scene.add(this.snow.points);
@@ -168,6 +189,11 @@ export class FirstPersonView {
 
     this.dome.position.copy(this.camera.position);
     this.snow?.update(realSeconds, this.camera.position);
+    this.start.update();
+    this.crowd.update(realSeconds, this.camera.position);
+    if (!race.fp && this.tracks.count) this.tracks.clear();
+    this.tracks.update(p.x * m, p.y * m, this.tracks.heightAt,
+      !!race.fp && !race.fp.onTrail && (race.skier.speedKmh || 0) > 1.5);
     this.updateHolder(realSeconds);
     // The compass's needle points north on the map as it is turned in the holder.
     this.compass.userData.needle.rotation.z = race.cameraTurn ?? look;
@@ -224,6 +250,9 @@ export class FirstPersonView {
     window.removeEventListener('pointerdown', this.onTouch);
     this.sounds.dispose();
     this.snow?.dispose();
+    this.start?.dispose();
+    this.crowd?.dispose();
+    this.tracks?.dispose();
     if (this.onResize) window.removeEventListener('resize', this.onResize);
     this.world?.dispose();
     this.rig?.dispose();
