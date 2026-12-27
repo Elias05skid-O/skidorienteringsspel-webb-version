@@ -66,14 +66,22 @@ const EFFORT_STEP = 10;
 const STICK_REACH = 0.36;
 /** The touch stick counts as let go this close to the middle, as a share of the reach. */
 const STICK_DEAD_ZONE = 0.15;
-/** In 3D (first person): how fast the arrow keys turn, in radians per second. */
-const LOOK_TURN_SPEED = 0.8;
+/** In 3D, off the trails: ← → turn at most this fast (radians per second), building up over FP_TURN_EASE s. */
+const FP_TURN_RATE = 1.1;
+const FP_TURN_EASE = 0.18;
+/** In 3D on a trail: ← → held longer than this (s) steers out across the trail, at this speed (m/s) … */
+const FP_HOLD_SECONDS = 0.28;
+const FP_DRIFT_SPEED = 2.5;
+/** … and this far (m) past the trail's side, one is off it, cutting across. Let go, one slides back to the middle. */
+const FP_LEAVE_METERS = 1.2;
+const FP_CENTER_SECONDS = 0.5;
+/** In 3D off the trails: within this far (m) of a trail, going at most this far from its way, one is on it. */
+const FP_JOIN_METERS = 3.5;
+const FP_JOIN_ANGLE = 50 * Math.PI / 180;
 /** In 3D: ↓ / S turns round, this fast (radians per second). */
 const LOOK_TURN_ROUND_SPEED = 4.5;
 /** In 3D the speed is this share of that on the 2D map: in 3D one sees how fast it goes. */
 const FIRST_PERSON_SPEED = 0.9;
-/** In 3D: skiing a trail without turning, the eyes follow its bends this smoothly (seconds). */
-const LOOK_FOLLOW_SECONDS = 0.15;
 /** In 3D: the map in the holder is centred on the next control and shows at least this many meters across … */
 const HOLDER_METERS = 260;
 /** … and always the skier too, with this much room round (a share of the way to the control). */
@@ -815,6 +823,7 @@ class Race {
   }
 
   startOver() {
+    this.fp = null;
     this.botSeconds = 0;
     this.shownHeading = null;
     this.route = [];
@@ -1159,57 +1168,156 @@ class Race {
   }
 
   /**
-   * In 3D, with the skier's own eyes: ← → turn, ↑ goes the way one looks (on the touch stick: to the sides turns,
-   * forward goes). The help to follow the trails is as skiing freely on the map, and on a trail the eyes follow its
-   * bends, so one only turns where one wants to go another way.
+   * In 3D, with the skier's own eyes, steered as in a racing game:
+   * - On a trail the skier keeps to it by itself (↑ goes), and the eyes look along it. A short press on ← or →
+   *   chooses that way at the next junction (as in "Följ spåren"); with no choice the skier goes on straight.
+   * - Holding ← or → steers out to that side across the trail, and on out of it: then one is cutting across.
+   * - Off the trails ← → steer as a car does (the turning builds up and eases off), ↑ goes the way one looks.
+   *   Coming onto a trail going about its way, the skier is on it again; crossing it, one cuts on over it.
+   * - ↓ / S turns round.
    */
   skiFirstPerson(at, trail, seconds) {
-    let turn = this.held('ArrowRight', 'KeyD') - this.held('ArrowLeft', 'KeyA');
+    const fp = this.fp ??= { onTrail: false, offset: 0, lookOff: 0, spin: 0, rate: 0, held: 0, heldFor: 0,
+      canJoin: true, waiting: false };
+    let steer = this.held('ArrowRight', 'KeyD') - this.held('ArrowLeft', 'KeyA');
     let go = this.held('ArrowUp', 'KeyW') > 0;
-    // ↓ / S: turn round (once per press), quickly but smoothly.
-    const back = this.held('ArrowDown', 'KeyS') > 0 || (this.stick?.y ?? 0) > 0.6;
-    if (back && !this.backHeld) this.turnRoundLeft = (this.turnRoundLeft || 0) + Math.PI;
-    this.backHeld = back;
-    if (this.turnRoundLeft > 0) {
-      const step = Math.min(this.turnRoundLeft, LOOK_TURN_ROUND_SPEED * seconds);
-      this.lookHeading += step;
-      this.turnRoundLeft -= step;
-    }
     let share = 1;
     const stickLength = this.stick ? Math.hypot(this.stick.x, this.stick.y) : 0;
-    if (turn === 0 && !go && stickLength > STICK_DEAD_ZONE) {
-      turn = Math.abs(this.stick.x) > STICK_DEAD_ZONE ? this.stick.x : 0;
+    if (steer === 0 && !go && stickLength > STICK_DEAD_ZONE) {
+      steer = Math.abs(this.stick.x) > STICK_DEAD_ZONE ? Math.sign(this.stick.x) : 0;
       go = this.stick.y < -STICK_DEAD_ZONE;
-      share = Math.min(1, -this.stick.y);
+      share = Math.min(1, Math.max(0.3, -this.stick.y));
     }
+    // Turning, steering out and looking go by real time, not by the race's tempo (4× and more).
+    const real = seconds / this.tempo();
+    const back = this.held('ArrowDown', 'KeyS') > 0 || (this.stick?.y ?? 0) > 0.6;
+    const backPressed = back && !this.backHeld;
+    this.backHeld = back;
+    const pressed = steer !== 0 && steer !== fp.held;
+    fp.heldFor = steer !== 0 && steer === fp.held ? fp.heldFor + real : 0;
+    fp.held = steer;
     this.clickTarget = null;
-    this.lookHeading += turn * LOOK_TURN_SPEED * seconds;
-    this.lookHeading = Math.atan2(Math.sin(this.lookHeading), Math.cos(this.lookHeading));
-    let dirX = 0;
-    let dirY = 0;
-    if (go) {
-      this.started = true;
-      [dirX, dirY] = this.alongTrail(at, Math.sin(this.lookHeading), -Math.cos(this.lookHeading));
+    if (go) this.started = true;
+    const m = this.course.metersPerPixel;
+    const reading = this.view3d?.lifted ? READING_SPEED : 1;
+    const factor = share * FIRST_PERSON_SPEED * reading;
+
+    if (!fp.onTrail && fp.canJoin !== false) this.joinTrail(at, fp);
+    if (!fp.canJoin) {
+      const place = this.course.graph.nearest(at);
+      if (!place || place.gap * m > FP_JOIN_METERS + 1.5) fp.canJoin = true;
     }
-    const grade = this.gradeAt(at, dirX, dirY);
-    if (this.started && !this.finished) {
-      const reading = this.view3d?.lifted ? READING_SPEED : 1;
-      this.skier.advance(dirX, dirY, this.speed(trail, grade) * share * FIRST_PERSON_SPEED * reading, seconds,
-        this.course.metersPerPixel, this.course.width, this.course.height);
-      this.keepOutOfWater(at);
-      if (go && turn === 0 && !(this.turnRoundLeft > 0) && trail !== TrailType.NONE) {
-        // Only while the help to keep on the trail is steering (the way skied is not the way one looks): turned
-        // clearly off the trail, the help lets go and one cuts across, looking where one goes. The eyes follow
-        // the way along the trail over the last metres (as the arrow on the map), not the heading of this frame,
-        // which the help nudges this way and that.
-        const bent = Math.abs(angleBetween(this.lookHeading, this.skier.heading)) > 0.03;
-        if (bent) {
-          const way = this.shownHeading ?? this.skier.heading;
-          this.lookHeading += angleBetween(this.lookHeading, way) * (1 - Math.exp(-seconds / LOOK_FOLLOW_SECONDS));
+
+    if (fp.onTrail) {
+      if (backPressed) {
+        this.follower.turnAround();
+        this.trailHeading += Math.PI;
+        fp.spin += Math.PI;
+        fp.offset = -fp.offset;
+        fp.waiting = false;
+      }
+      if (pressed) {
+        // A short press: the way at the next junction.
+        this.follower.plan(steer < 0 ? Turn.LEFT : Turn.RIGHT);
+        this.showMessage(steer < 0 ? 'Vänster i nästa korsning' : 'Höger i nästa korsning', 1.2);
+      }
+      const drifting = steer !== 0 && fp.heldFor > FP_HOLD_SECONDS && !fp.waiting;
+      if (drifting) {
+        // Held: out across the trail, and the eyes turn that way a little.
+        if (this.follower.planned !== Turn.NONE) this.follower.plan(Turn.NONE);
+        fp.offset += steer * FP_DRIFT_SPEED * Math.min(1, (fp.heldFor - FP_HOLD_SECONDS) / 0.3 + 0.3) * real;
+      } else {
+        fp.offset *= Math.exp(-real / FP_CENTER_SECONDS);
+      }
+      fp.lookOff += ((drifting ? steer * 0.3 : 0) - fp.lookOff) * (1 - Math.exp(-real / 0.2));
+      const centre = this.follower.here(Stop.NONE).position;
+      const type = this.course.trailAt(centre.x, centre.y);
+      const half = (type === TrailType.WIDE ? 2.5 : 0.8) + FP_LEAVE_METERS;
+      if (Math.abs(fp.offset) > half) {
+        // Out of the trail: cutting across from here, turned a little that way.
+        fp.onTrail = false;
+        fp.canJoin = false;
+        this.lookHeading = this.trailHeading + fp.lookOff - fp.spin + steer * 0.25;
+        fp.rate = steer * FP_TURN_RATE * 0.5;
+        fp.spin = 0;
+        fp.lookOff = 0;
+        this.follower.plan(Turn.NONE);
+      } else {
+        const ground = type === TrailType.NONE ? TrailType.NARROW : type;
+        const grade = this.gradeAt(at, Math.sin(this.trailHeading), -Math.cos(this.trailHeading));
+        const target = go && this.started && !this.finished ? this.speed(ground, grade) * factor : 0;
+        const pixels = this.skier.changeSpeed(target, seconds, m);
+        const step = this.follower.advance(pixels);
+        if (step === null || step.stop === Stop.TRAIL_ENDS) {
+          // The trail ends: on from here, freely.
+          fp.onTrail = false;
+          fp.canJoin = false;
+          this.lookHeading = this.trailHeading;
+        } else {
+          fp.waiting = step.stop === Stop.CHOOSE_WAY;
+          if (fp.waiting) {
+            this.skier.halt();
+            if (!this.shownChoose) this.showMessage('Korsning: välj väg med ← eller →', 2);
+            this.shownChoose = true;
+          } else {
+            this.shownChoose = false;
+          }
+          const moved = Math.max(pixels, 0.3);
+          const turn = angleBetween(this.trailHeading, step.heading);
+          if (!fp.waiting || Math.abs(turn) < Math.PI / 2) this.trailHeading += turn * (1 - Math.exp(-moved / TURN_PIXELS));
+          const h = this.trailHeading;
+          const side = fp.offset / m;
+          const position = { x: step.position.x + Math.cos(h) * side, y: step.position.y + Math.sin(h) * side };
+          this.skier.moveTo(position, h, seconds);
+          fp.spin = Math.max(0, fp.spin - LOOK_TURN_ROUND_SPEED * real);
+          this.lookHeading = h + fp.lookOff - fp.spin;
+          this.lookHeading = Math.atan2(Math.sin(this.lookHeading), Math.cos(this.lookHeading));
+          return grade;
         }
       }
     }
+
+    // Off the trails: steered as a car.
+    if (backPressed) this.turnRoundLeft = (this.turnRoundLeft || 0) + Math.PI;
+    if (this.turnRoundLeft > 0) {
+      const step = Math.min(this.turnRoundLeft, LOOK_TURN_ROUND_SPEED * real);
+      this.lookHeading += step;
+      this.turnRoundLeft -= step;
+    }
+    fp.rate += (steer * FP_TURN_RATE - fp.rate) * (1 - Math.exp(-real / FP_TURN_EASE));
+    this.lookHeading += fp.rate * real;
+    this.lookHeading = Math.atan2(Math.sin(this.lookHeading), Math.cos(this.lookHeading));
+    const dirX = go ? Math.sin(this.lookHeading) : 0;
+    const dirY = go ? -Math.cos(this.lookHeading) : 0;
+    const grade = this.gradeAt(at, dirX, dirY);
+    if (this.started && !this.finished) {
+      this.skier.advance(dirX, dirY, this.speed(trail, grade) * factor, seconds, m, this.course.width, this.course.height);
+      this.keepOutOfWater(at);
+    }
     return grade;
+  }
+
+  /** In 3D, off the trails: onto a trail when right by one and going about its way (not across it). */
+  joinTrail(at, fp) {
+    const place = this.course.graph.nearest(at);
+    if (!place || place.gap * this.course.metersPerPixel > FP_JOIN_METERS) return;
+    const edge = this.course.graph.edge(place.edge);
+    const a = edge.pointAt(Math.max(0, place.distance - 4));
+    const b = edge.pointAt(Math.min(edge.length, place.distance + 4));
+    const way = Math.atan2(b.x - a.x, -(b.y - a.y));
+    const off = Math.abs(angleBetween(this.lookHeading, way));
+    if (Math.min(off, Math.PI - off) > FP_JOIN_ANGLE || this.turnRoundLeft > 0) return;
+    const step = this.follower.start(at, this.lookHeading);
+    if (!step) return;
+    fp.onTrail = true;
+    fp.waiting = false;
+    fp.spin = 0;
+    fp.lookOff = angleBetween(step.heading, this.lookHeading);
+    this.trailHeading = step.heading;
+    // From where the skier is, to the side of the middle, drawn in smoothly.
+    const h = step.heading;
+    fp.offset = ((at.x - step.position.x) * Math.cos(h) + (at.y - step.position.y) * Math.sin(h)) * this.course.metersPerPixel;
+    this.follower.plan(Turn.NONE);
   }
 
   /**
@@ -1381,8 +1489,8 @@ class Race {
       this.help = touch
         ? ['3D: spaken framåt åker, åt sidorna svänger, bakåt vänder  ·  ta kontrollerna i ordning',
           'Spaken framåt = åk, åt sidan = sväng  ·  kartan sitter i kartstället']
-        : ['3D: ↑ åk  ·  ← → sväng  ·  ↓ vänd  ·  ta kontrollerna i ordning',
-          '↑ / W åk  ·  ← → / A D sväng (håll ut från spåret för att gena)  ·  ↓ / S vänd  ·  K läs kartan (halv fart)  ·  R börja om'];
+        : ['3D: ↑ åk (spåret följs av sig själv)  ·  tryck ← → välj väg i korsningen  ·  håll ← → gena  ·  ↓ vänd',
+          '↑ / W åk  ·  tryck ← → väg i nästa korsning  ·  håll ← → ut ur spåret och styr  ·  ↓ / S vänd  ·  K läs kartan (halv fart)  ·  R börja om'];
     } else {
       this.help = touch
         ? ['Styr med spaken nere till vänster  ·  ta kontrollerna i ordning',

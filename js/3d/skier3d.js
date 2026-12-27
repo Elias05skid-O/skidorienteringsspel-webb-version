@@ -115,7 +115,7 @@ export class SkierRig {
       ski.rotation.set(p.pitch, p.yaw, 0);
     });
     // Skating, the body goes over onto each ski in turn.
-    return style === Style.SKATE ? Math.sin(this.phase * Math.PI) * 0.07 * share : 0;
+    return style === Style.SKATE ? Math.sin(this.phase * Math.PI) * 0.12 * share : 0;
   }
 
   dispose() {
@@ -208,9 +208,10 @@ function skiPose(style, s, phase, share) {
   const leg = Math.floor(phase) % 2 === 0 ? 1 : -1;
   const t = phase % 1;
   const pushing = leg === s;
-  const out = pushing ? Math.sin(t * Math.PI) * 0.16 * (0.5 + 0.5 * share) : 0;
-  const lift = pushing && t > 0.55 ? Math.sin(((t - 0.55) / 0.45) * Math.PI) * 0.09 : 0;
-  return { x: s * (0.22 + out), z: pushing ? t * 0.1 : 0, lift, yaw: -s * (0.3 + out * 0.6), pitch: lift * 0.4 };
+  // Clearly a skate: the skis in a wide V, each pushed out to its side in turn and lifted back in.
+  const out = pushing ? Math.sin(t * Math.PI) * 0.3 * (0.6 + 0.4 * share) : 0;
+  const lift = pushing && t > 0.55 ? Math.sin(((t - 0.55) / 0.45) * Math.PI) * 0.12 : 0;
+  return { x: s * (0.26 + out), z: pushing ? t * 0.15 : 0, lift, yaw: -s * (0.42 + out * 0.6), pitch: lift * 0.4 };
 }
 
 function mixPose(a, b, t) {

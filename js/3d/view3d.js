@@ -86,7 +86,7 @@ export class FirstPersonView {
     this.resize();
     this.onResize = () => this.resize();
     window.addEventListener('resize', this.onResize);
-    this.hint.textContent = '↑ åk  ·  ← → sväng  ·  ↓ vänd  ·  K: läs kartan (halv fart)';
+    this.hint.textContent = '↑ åk  ·  tryck ← → välj väg  ·  håll ← → gena  ·  ↓ vänd  ·  K läs kartan';
     this.hintUntil = performance.now() + 8000;
     this.ready = true;
   }
