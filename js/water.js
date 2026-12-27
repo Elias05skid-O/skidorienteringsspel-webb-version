@@ -25,7 +25,7 @@ const BLACK_SHARE = 0.6;
  * The blue of water on the maps: light, as (135, 215, 238) on the Norwegian maps, or full, as (0, 173, 238) on
  * the Swedish ones. Marsh dashes and streams may have the same blue, but are too thin to be a lake (MIN_INNER).
  */
-function isWater(r, g, b) {
+export function isWater(r, g, b) {
   return r <= 200 && g >= 140 && b >= 200 && b >= g - 8 && g >= r + 35;
 }
 

@@ -66,6 +66,12 @@ const EFFORT_STEP = 10;
 const STICK_REACH = 0.36;
 /** The touch stick counts as let go this close to the middle, as a share of the reach. */
 const STICK_DEAD_ZONE = 0.15;
+/** In 3D (first person): how fast the arrow keys turn, in radians per second. */
+const LOOK_TURN_SPEED = 1.5;
+/** In 3D: skiing a trail without turning, the eyes follow its bends this smoothly (seconds). */
+const LOOK_FOLLOW_SECONDS = 0.35;
+/** In 3D: the map holder shows this many meters across. */
+const HOLDER_METERS = 420;
 /** The touch screen's Fart: from effort 10 % at tempo 2× to effort 100 % at tempo 16×. */
 const TOUCH_MIN = 10;
 const TOUCH_SLOWEST_TEMPO = 2;
@@ -275,12 +281,20 @@ class Race {
     this.ergWasConnected = null;
     this.running = true;
     this.stop = () => this.close();
+    /** In 3D: seen with the skier's own eyes (view3d.js), steered as one turns and goes; the map in the holder. */
+    this.firstPerson = !!options.firstPerson && mode === SkiingMode.FREE && !this.player;
 
     this.buildDom(root);
     this.startOver();
     // For automatic tests: ?test in the address makes the race reachable from the console.
     if (new URLSearchParams(location.search).has('test')) window.race = this;
     this.bindInput();
+    if (this.firstPerson) {
+      this.root.classList.add('first-person');
+      import('./3d/view3d.js').then(({ FirstPersonView }) => {
+        if (this.running) this.view3d = new FirstPersonView(this);
+      }).catch((e) => console.error('3D gick inte att starta', e));
+    }
     if (this.player) this.help = ['', ''];
     else this.updateHelp();
     this.lastFrame = now();
@@ -521,6 +535,8 @@ class Race {
   close() {
     this.running = false;
     cancelAnimationFrame(this.frame);
+    this.view3d?.dispose();
+    this.view3d = null;
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
@@ -808,6 +824,7 @@ class Race {
       }
     }
     this.skier = new Skier(start, heading);
+    this.lookHeading = heading;
     // Along the trails a control or the finish off them is taken from the nearest place on the trails.
     this.routes = null;
     this.ergAhead = 0;
@@ -891,6 +908,7 @@ class Race {
     this.trail = trail;
     this.grade = grade;
     this.draw();
+    this.view3d?.render(realSeconds);
     this.frame = requestAnimationFrame(() => this.tick());
   }
 
@@ -1084,6 +1102,7 @@ class Race {
 
   skiFreely(at, trail, seconds) {
     if (this.waitingForStart || this.heldStill(seconds)) return this.gradeAt(at, 0, 0);
+    if (this.firstPerson) return this.skiFirstPerson(at, trail, seconds);
     // The keys follow the screen, and the map may be turned: turn the direction onto the map.
     const keyX = this.held('ArrowRight', 'KeyD') - this.held('ArrowLeft', 'KeyA');
     const keyY = this.held('ArrowDown', 'KeyS') - this.held('ArrowUp', 'KeyW');
@@ -1126,6 +1145,43 @@ class Race {
         this.skier.moveTo(this.clickTarget, this.skier.heading, 0);
         this.skier.halt();
         this.clickTarget = null;
+      }
+    }
+    return grade;
+  }
+
+  /**
+   * In 3D, with the skier's own eyes: ← → turn, ↑ goes the way one looks (on the touch stick: to the sides turns,
+   * forward goes). The help to follow the trails is as skiing freely on the map, and on a trail the eyes follow its
+   * bends, so one only turns where one wants to go another way.
+   */
+  skiFirstPerson(at, trail, seconds) {
+    let turn = this.held('ArrowRight', 'KeyD') - this.held('ArrowLeft', 'KeyA');
+    let go = this.held('ArrowUp', 'KeyW') > 0;
+    let share = 1;
+    const stickLength = this.stick ? Math.hypot(this.stick.x, this.stick.y) : 0;
+    if (turn === 0 && !go && stickLength > STICK_DEAD_ZONE) {
+      turn = Math.abs(this.stick.x) > STICK_DEAD_ZONE ? this.stick.x : 0;
+      go = this.stick.y < -STICK_DEAD_ZONE;
+      share = Math.min(1, -this.stick.y);
+    }
+    this.clickTarget = null;
+    this.lookHeading += turn * LOOK_TURN_SPEED * seconds;
+    this.lookHeading = Math.atan2(Math.sin(this.lookHeading), Math.cos(this.lookHeading));
+    let dirX = 0;
+    let dirY = 0;
+    if (go) {
+      this.started = true;
+      [dirX, dirY] = this.alongTrail(at, Math.sin(this.lookHeading), -Math.cos(this.lookHeading));
+    }
+    const grade = this.gradeAt(at, dirX, dirY);
+    if (this.started && !this.finished) {
+      this.skier.advance(dirX, dirY, this.speed(trail, grade) * share, seconds, this.course.metersPerPixel,
+        this.course.width, this.course.height);
+      this.keepOutOfWater(at);
+      if (go && turn === 0 && trail !== TrailType.NONE) {
+        const off = this.skier.heading - this.lookHeading;
+        this.lookHeading += Math.atan2(Math.sin(off), Math.cos(off)) * (1 - Math.exp(-seconds / LOOK_FOLLOW_SECONDS));
       }
     }
     return grade;
@@ -1296,6 +1352,12 @@ class Race {
         : ['Tryck på mellanslag för att börja åka  ·  ta kontrollerna i ordning',
           'Mellanslag stanna/åk  ·  ← → välj väg i nästa korsning  ·  ↑ rakt fram  ·  ↓ vänd  ·  '
             + 'Q / E fart  ·  + / − tempo  ·  R börja om'];
+    } else if (this.firstPerson) {
+      this.help = touch
+        ? ['3D: spaken framåt åker, åt sidorna svänger  ·  ta kontrollerna i ordning',
+          'Spaken framåt = åk, åt sidan = sväng  ·  kartan sitter i kartstället']
+        : ['3D: ↑ åk  ·  ← → sväng  ·  ta kontrollerna i ordning',
+          '↑ / W åk  ·  ← → / A D sväng  ·  K lyft kartan  ·  scrolla för kartans zoom  ·  R börja om'];
     } else {
       this.help = touch
         ? ['Styr med spaken nere till vänster  ·  ta kontrollerna i ordning',
@@ -1482,7 +1544,7 @@ class Race {
       this.cameraX += (target[0] - this.cameraX) * step;
       this.cameraY += (target[1] - this.cameraY) * step;
       // A game controller turns the map itself, at once; a new leg turns it slowly, so the player keeps track.
-      const turnStep = this.player ? step : 1 - Math.exp(-seconds / TURN_SECONDS);
+      const turnStep = this.player || this.firstPerson ? 1 : 1 - Math.exp(-seconds / TURN_SECONDS);
       const turn = target[2] - this.cameraTurn;
       this.cameraTurn += Math.atan2(Math.sin(turn), Math.cos(turn)) * turnStep;
       this.cameraZoom += (target[3] - this.cameraZoom) * zoomStep;
@@ -1600,6 +1662,14 @@ class Race {
     // Watching someone else: the camera follows them, as turned and zoomed as it is.
     if (this.watched) return [this.watched.x, this.watched.y, this.cameraTurn, this.cameraZoom];
     const skier = this.skier.position;
+    if (this.firstPerson) {
+      // The map in the holder (the middle square of the drawing): turned the way one looks, more of it ahead.
+      const span = HOLDER_METERS / (this.course.metersPerPixel || 1);
+      const h = this.lookHeading;
+      const zoom = clamp(Math.min(this.width, this.height) / span * this.userZoom, MIN_ZOOM, MAX_ZOOM);
+      const ahead = span * 0.25 / this.userZoom;
+      return [skier.x + Math.sin(h) * ahead, skier.y - Math.cos(h) * ahead, h, zoom];
+    }
     const { controls, finish, controlRadius } = this.layout;
     const free = this.freeArea();
     const leg = Math.min(this.progress.punchTimes.length, controls.length);

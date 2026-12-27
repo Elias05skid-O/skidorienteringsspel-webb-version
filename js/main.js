@@ -1,6 +1,6 @@
 // The screens of the game: the start screen, the course list, loading, and the race. As in the Mac game.
 import { setupMusic, musicButton } from './music.js';
-import { markTestSite } from './site.js';
+import { markTestSite, IS_TEST } from './site.js';
 import { DEFAULT_SETTINGS } from './online/protocol.js';
 import { GAME_SPEEDS } from './gameSpeed.js';
 import { MAX_PADS, readPads } from './gamepads.js';
@@ -546,8 +546,16 @@ async function showCourses(kind) {
     area.innerHTML = Object.values(SkiingMode).map((m, i) => `
       <button class="btn ${i === 0 ? 'primary' : ''} mode" data-start="${m.key}"${m.beta ? ` title="${m.beta}"` : ''}>
         <b>${m.short}${m.beta ? ' <span class="beta-tag">BETA</span>' : ''}</b><small>${m.description}</small>
-      </button>`).join('');
+      </button>`).join('')
+      // 3D, with the skier's own eyes: only on the test site while it is being made.
+      + (IS_TEST ? `<button class="btn mode" data-start3d>
+        <b>3D <span class="beta-tag">TEST</span></b><small>Fri åkning med egna ögon, kartan i kartstället</small>
+      </button>` : '');
     area.classList.add('modes');
+    area.querySelector('[data-start3d]')?.addEventListener('click', () => {
+      const id = chosen.made ?? chosen.courseId;
+      if (id) play(id, SkiingMode.FREE, null, () => showCourses('solo'), false, { firstPerson: true });
+    });
     area.querySelectorAll('[data-start]').forEach((button) => button.addEventListener('click', () => {
       const id = chosen.made ?? chosen.courseId;
       // Tävla is only on a real course (not Dagens bana, which always is one, nor a new course on chance).
@@ -721,7 +729,7 @@ function fill(element, children) {
  * One player's race. Dagens bana, and a course one competes on (Tävla), go on a topplista: skied freely at the
  * same speed for everyone, the time saved at the finish if it is the player's best.
  */
-async function play(courseId, mode, ergBoost, back, compete = false) {
+async function play(courseId, mode, ergBoost, back, compete = false, extra = {}) {
   show('<main class="loading"><div>Läser in kartan …</div><div class="spinner"></div></main>');
   let course;
   try {
@@ -748,7 +756,7 @@ async function play(courseId, mode, ergBoost, back, compete = false) {
     onFinish: (run) => (compete ? saveRun(courseId, run) : saveDailyRun(course, run)),
     resultLink: { label: '🏆 Se topplistan', action: back },
   } : {};
-  stopCurrent = startRace(app, course, mode, ergBoost, back, options);
+  stopCurrent = startRace(app, course, mode, ergBoost, back, { ...options, ...extra });
 }
 
 /** 👤 Konto, loaded when first opened. */

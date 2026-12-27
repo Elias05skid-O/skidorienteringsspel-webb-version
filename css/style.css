@@ -157,6 +157,16 @@ h1, h2, h3 { margin: 0; }
 .race-header-buttons { display: flex; gap: 8px; flex-shrink: 0; }
 .race-map { position: relative; flex: 1; overflow: hidden; }
 .race-map canvas { position: absolute; inset: 0; display: block; touch-action: none; cursor: crosshair; }
+/* 3D (first person, js/3d/view3d.js): over the map drawing, which still gets the pointer (zoom of the holder). */
+.race-map canvas.view3d { pointer-events: none; cursor: default; }
+.view3d-hint {
+  position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); pointer-events: none;
+  background: rgba(20, 26, 34, 0.72); color: #fff; padding: 10px 18px; border-radius: var(--radius);
+  font-size: 16px; transition: opacity 1.2s;
+}
+.view3d-hint.faded { opacity: 0; }
+/* In 3D the map holder is at the bottom: the help line goes to the top. */
+.race.first-person .help { bottom: auto; top: 64px; }
 
 .panel {
   position: absolute; background: var(--panel); border: 1px solid var(--border);

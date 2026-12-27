@@ -1,0 +1,190 @@
+// The race seen with the skier's own eyes, in 3D: the world of the course (world.js) round the skier, and the
+// map in the map holder on the chest, as in a real ski-O race. The race itself (speed, trails, controls, time) is
+// the same as on the 2D map: this only shows it. The map in the holder is the race's own map drawing, turned so
+// the way the skier looks is up, as a skier turns the holder.
+import * as THREE from '../vendor/three.min.js';
+import { buildWorld } from './world.js';
+import { placeOf } from './places.js';
+
+/** The eyes are this high (m) above the snow. */
+const EYE_HEIGHT = 1.7;
+/** How the eyes go up and down with each push, in meters, at full speed. */
+const BOB_METERS = 0.035;
+/** Pushes per second, at full speed. */
+const BOB_RATE = 1.1;
+/** The height of the eyes follows the ground this smoothly (seconds). */
+const HEIGHT_SECONDS = 0.25;
+/** The map holder's picture has this many pixels each way. */
+const HOLDER_PIXELS = 768;
+/** The map holder, as seen: low on the chest, or lifted up to read. */
+const HOLDER_DOWN = { y: -0.27, z: -0.5, tilt: -0.7, size: 0.24 };
+const HOLDER_UP = { y: -0.05, z: -0.5, tilt: -0.12, size: 0.3 };
+/** The holder goes up or down in about this many seconds. */
+const HOLDER_SECONDS = 0.15;
+
+export class FirstPersonView {
+  constructor(race) {
+    this.race = race;
+    this.course = race.course;
+    this.place = placeOf(this.course.id);
+    this.canvas = document.createElement('canvas');
+    this.canvas.className = 'view3d';
+    race.canvas.after(this.canvas);
+    this.hint = document.createElement('div');
+    this.hint.className = 'view3d-hint';
+    this.hint.textContent = 'Bygger 3D-världen …';
+    this.canvas.after(this.hint);
+    this.lifted = false;
+    this.holderShare = 0;
+    this.bob = 0;
+    this.eyeY = null;
+    this.ready = false;
+    this.onKey = (e) => {
+      if (e.code === 'KeyK' && !e.repeat) this.lifted = !this.lifted;
+    };
+    window.addEventListener('keydown', this.onKey);
+    // Built a moment later, so the note is on the screen while the world is made.
+    this.timer = setTimeout(() => this.build(), 30);
+  }
+
+  build() {
+    const sky = this.place.sky;
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(sky.horizon);
+    this.scene.fog = new THREE.Fog(sky.fog, sky.fogNear, sky.fogFar);
+    this.scene.add(new THREE.HemisphereLight(0xf2f7ff, 0xc8d0d8, 2.3));
+    const sun = new THREE.DirectionalLight(sky.sun, 1.5);
+    sun.position.set(-0.4, sky.sunHeight, -0.8).normalize();
+    this.scene.add(sun);
+    this.dome = skyDome(sky);
+    this.scene.add(this.dome);
+
+    this.world = buildWorld(this.course, this.place);
+    this.scene.add(this.world.group);
+
+    this.camera = new THREE.PerspectiveCamera(70, 1, 0.05, sky.fogFar + 60);
+    this.camera.rotation.order = 'YXZ';
+    this.scene.add(this.camera);
+    this.buildHolder();
+    this.resize();
+    this.onResize = () => this.resize();
+    window.addEventListener('resize', this.onResize);
+    this.hint.textContent = '↑ åk  ·  ← → sväng  ·  K: lyft kartan';
+    this.hintUntil = performance.now() + 8000;
+    this.ready = true;
+  }
+
+  /** The map holder: a dark board with the map on it, held in front of the chest. */
+  buildHolder() {
+    this.holderCanvas = document.createElement('canvas');
+    this.holderCanvas.width = HOLDER_PIXELS;
+    this.holderCanvas.height = HOLDER_PIXELS;
+    this.holderG = this.holderCanvas.getContext('2d');
+    this.holderTexture = new THREE.CanvasTexture(this.holderCanvas);
+    this.holderTexture.colorSpace = THREE.SRGBColorSpace;
+    this.holderTexture.anisotropy = 4;
+    this.holder = new THREE.Group();
+    const board = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 0.04),
+      new THREE.MeshBasicMaterial({ color: 0x1d2228, fog: false }));
+    board.position.z = -0.025;
+    const map = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ map: this.holderTexture, fog: false }));
+    this.holder.add(board, map);
+    // Drawn over the world, never cut by a tree or the snow when it is close.
+    for (const part of [board, map]) {
+      part.renderOrder = 10;
+      part.material.depthTest = false;
+    }
+    map.renderOrder = 11;
+    this.camera.add(this.holder);
+  }
+
+  resize() {
+    if (!this.renderer) return;
+    const w = this.race.mapBox.clientWidth;
+    const h = this.race.mapBox.clientHeight;
+    this.renderer.setSize(w, h, false);
+    this.canvas.style.width = w + 'px';
+    this.canvas.style.height = h + 'px';
+    this.camera.aspect = w / Math.max(1, h);
+    // A narrow screen (a phone held upright) sees more to the sides.
+    this.camera.fov = this.camera.aspect < 1 ? 85 : 70;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Called after each frame of the race. */
+  render(realSeconds) {
+    if (!this.ready) return;
+    const race = this.race;
+    const m = this.course.metersPerPixel;
+    const p = race.skier.position;
+    const heading = race.lookHeading ?? race.skier.heading;
+    const ground = this.world.heightAt(p.x, p.y);
+    const speedShare = Math.min(1, (race.skier.speedKmh || 0) / 25);
+    this.bob += realSeconds * BOB_RATE * Math.PI * 2 * (speedShare > 0.05 ? 1 : 0);
+    const target = ground + EYE_HEIGHT + Math.sin(this.bob) * BOB_METERS * speedShare;
+    this.eyeY = this.eyeY == null ? target : this.eyeY + (target - this.eyeY) * (1 - Math.exp(-realSeconds / HEIGHT_SECONDS));
+    this.camera.position.set(p.x * m, this.eyeY, p.y * m);
+    // Looking a little down, more so downhill, as a skier looks at the way ahead.
+    const ahead = this.world.heightAt(p.x + Math.sin(heading) * 8 / m, p.y - Math.cos(heading) * 8 / m);
+    const slope = Math.atan2(ahead - ground, 8);
+    this.camera.rotation.set(-0.08 + slope * 0.6, -heading, 0);
+
+    this.dome.position.copy(this.camera.position);
+    this.updateHolder(realSeconds);
+    if (this.hintUntil && performance.now() > this.hintUntil) {
+      this.hint.classList.add('faded');
+      this.hintUntil = 0;
+    }
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Copies the middle of the race's map drawing into the holder, and moves the holder up or down. */
+  updateHolder(realSeconds) {
+    const source = this.race.canvas;
+    const side = Math.min(source.width, source.height);
+    this.holderG.drawImage(source, (source.width - side) / 2, (source.height - side) / 2, side, side,
+      0, 0, HOLDER_PIXELS, HOLDER_PIXELS);
+    this.holderTexture.needsUpdate = true;
+    const goal = this.lifted ? 1 : 0;
+    this.holderShare += (goal - this.holderShare) * (1 - Math.exp(-realSeconds / HOLDER_SECONDS));
+    const t = this.holderShare;
+    const mix = (a, b) => a + (b - a) * t;
+    this.holder.position.set(0, mix(HOLDER_DOWN.y, HOLDER_UP.y), mix(HOLDER_DOWN.z, HOLDER_UP.z));
+    this.holder.rotation.set(mix(HOLDER_DOWN.tilt, HOLDER_UP.tilt), 0, 0);
+    const size = mix(HOLDER_DOWN.size, HOLDER_UP.size);
+    this.holder.scale.set(size, size, size);
+  }
+
+  dispose() {
+    clearTimeout(this.timer);
+    window.removeEventListener('keydown', this.onKey);
+    if (this.onResize) window.removeEventListener('resize', this.onResize);
+    this.world?.dispose();
+    this.holderTexture?.dispose();
+    this.renderer?.dispose();
+    this.canvas.remove();
+    this.hint.remove();
+  }
+}
+
+/** The sky: a big dome, lighter towards the horizon. */
+function skyDome(sky) {
+  const geometry = new THREE.SphereGeometry(sky.fogFar + 40, 24, 12);
+  const material = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: { top: { value: new THREE.Color(sky.top) }, horizon: { value: new THREE.Color(sky.horizon) } },
+    vertexShader: `varying vec3 vWorld;
+      void main() { vWorld = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec3 top; uniform vec3 horizon; varying vec3 vWorld;
+      void main() { float t = clamp(vWorld.y * 2.2, 0.0, 1.0); gl_FragColor = vec4(mix(horizon, top, t), 1.0); }`,
+  });
+  const dome = new THREE.Mesh(geometry, material);
+  dome.renderOrder = -1;
+  return dome;
+}
