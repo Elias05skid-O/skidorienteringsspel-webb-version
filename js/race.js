@@ -1235,7 +1235,10 @@ class Race {
     // Turning, steering out and looking go by real time, not by the race's tempo (4× and more).
     const real = seconds / this.tempo();
     const back = this.held('ArrowDown', 'KeyS') > 0 || (this.stick?.y ?? 0) > 0.6;
-    const backPressed = back && !this.backHeld;
+    // ↓ / S turns round only standing still (one turns round in motion by steering, with ← →).
+    const standing = this.skier.speedKmh < 0.5;
+    const backPressed = back && !this.backHeld && standing;
+    if (back && !this.backHeld && !standing) this.showMessage('Stanna först (mellanslag bromsar) för att vända med ↓ – eller sväng runt med ← →', 2.5);
     this.backHeld = back;
     const pressed = steer !== 0 && steer !== fp.held;
     fp.heldFor = steer !== 0 && steer === fp.held ? fp.heldFor + real : 0;

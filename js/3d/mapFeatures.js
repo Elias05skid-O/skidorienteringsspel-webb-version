@@ -387,3 +387,82 @@ function evenTicks(ticks, m) {
   if (ticks.length < 0.6 * ((ticks[ticks.length - 1] - ticks[0]) / typical + 1)) return null;
   return ticks;
 }
+
+/**
+ * Which trails are wide and which narrow, as drawn on the map: a wide trail is a thicker line (solid on most
+ * maps), a narrow one thinner (dashed). Across each trail the green line is measured at many places; the trails
+ * of a map then fall in two groups by thickness, split where they differ the most. Returns, for each edge of the
+ * network, true (wide), false (narrow) or null (not measured, or the map has no clear two groups).
+ */
+export function trailWidths(rgba, width, height, edges) {
+  const green = (x, y) => {
+    x = Math.round(x); y = Math.round(y);
+    if (x < 0 || y < 0 || x >= width || y >= height) return false;
+    const i = (y * width + x) * 4;
+    return rgba[i] < 90 && rgba[i + 1] > rgba[i + 2] + 30 && rgba[i + 1] > 100;
+  };
+  const thickness = edges.map((edge) => {
+    const pts = edge.points;
+    const widths = [];
+    for (let k = 2; k < pts.length - 2; k++) {
+      const p = pts[k];
+      const a = pts[k - 2];
+      const b = pts[k + 2];
+      let nx = -(b.y - a.y);
+      let ny = b.x - a.x;
+      const l = Math.hypot(nx, ny) || 1;
+      nx /= l; ny /= l;
+      let best = 0;
+      for (let o = -2; o <= 2; o++) {
+        const cx = p.x + nx * o;
+        const cy = p.y + ny * o;
+        if (!green(cx, cy)) continue;
+        // Out to the last green pixel each way, over gaps of a few pixels (a line drawn double, white inside).
+        const run = (s) => {
+          let last = 0;
+          let gap = 0;
+          for (let t = 1; t <= 15; t++) {
+            if (green(cx + nx * t * s, cy + ny * t * s)) { last = t; gap = 0; } else if (++gap > 3) break;
+          }
+          return last;
+        };
+        best = Math.max(best, run(-1) + run(1) + 1);
+      }
+      if (best > 0) widths.push(best);
+    }
+    if (widths.length < 3) return null;
+    widths.sort((p, q) => p - q);
+    return widths[Math.floor(widths.length / 2)];
+  });
+  // The two groups (Otsu), weighted by length, the thickest 5 % (crossings, areas) left out.
+  const hist = new Array(32).fill(0);
+  let total = 0;
+  thickness.forEach((t, k) => { if (t != null) { hist[Math.min(31, t)] += edges[k].points.length; total += edges[k].points.length; } });
+  let sum = 0;
+  for (let t = 0; t < 32; t++) {
+    sum += hist[t];
+    if (sum >= total * 0.95) { for (let u = t + 1; u < 32; u++) hist[u] = 0; break; }
+  }
+  let best = 0;
+  let split = -1;
+  let means = null;
+  for (let s = 1; s < 31; s++) {
+    let w0 = 0; let m0 = 0; let w1 = 0; let m1 = 0;
+    for (let t = 0; t < 32; t++) {
+      if (t <= s) { w0 += hist[t]; m0 += t * hist[t]; } else { w1 += hist[t]; m1 += t * hist[t]; }
+    }
+    if (!w0 || !w1) continue;
+    const v = w0 * w1 * (m0 / w0 - m1 / w1) ** 2;
+    if (v > best) { best = v; split = s; means = [m0 / w0, m1 / w1, w0 / (w0 + w1)]; }
+  }
+  // Clearly two kinds: the thick ones a good deal thicker, some of each, and two peaks with a dip between them
+  // (one kind of line only, a little thicker here and there, has one peak).
+  if (!means || means[1] < means[0] * 1.3 || means[2] < 0.05 || means[2] > 0.97) return edges.map(() => null);
+  let low = 0; let high = split + 1;
+  for (let t = 0; t <= split; t++) if (hist[t] > hist[low]) low = t;
+  for (let t = split + 1; t < 32; t++) if (hist[t] > hist[high]) high = t;
+  let dip = Infinity;
+  for (let t = low + 1; t < high; t++) dip = Math.min(dip, hist[t]);
+  if (!(dip < 0.5 * Math.min(hist[low], hist[high]))) return edges.map(() => null);
+  return thickness.map((t) => (t == null ? null : t > split));
+}

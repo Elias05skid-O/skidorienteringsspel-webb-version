@@ -4,7 +4,7 @@
 // its profile (places.js). Map pixel (x, y) is world (x · m, height, y · m), m the meters per pixel: north is -z.
 import * as THREE from '../vendor/three.min.js';
 import { isWater } from '../water.js';
-import { isBlack, readBlackPrint } from './mapFeatures.js';
+import { isBlack, readBlackPrint, trailWidths } from './mapFeatures.js';
 
 /** The heights are shown this many times as steep as they are, so a slope of 8 % looks like one. */
 const VERTICAL = 1.7;
@@ -127,7 +127,7 @@ export function buildWorld(course, profile) {
   group.add(chunked(groundMesh, keep));
 
   group.add(chunkedAll(groomedAreas(course, heightAt, m, width, height, keep), keep));
-  group.add(chunkedAll(trailMeshes(course, heightAt, m, keep), keep));
+  group.add(chunkedAll(trailMeshes(course, heightAt, m, keep, trailWidths(rgba, width, height, course.graph.edges)), keep));
   group.add(forest(course, ground, cleared, heightAt, m, width, height, profile, keep));
   group.add(chunkedAll(houses(print.buildings, heightAt, m, width, keep), keep));
   group.add(powerLines(print.powerLines, heightAt, m, keep));
@@ -466,14 +466,14 @@ function groundImage(ground, lakes, trailTypes, width, height, profile) {
  * Corduroy, as a groomer leaves it: fine ridges along the way it went (v), some 3 cm apart, a little uneven, drawn
  * on a canvas from x0 to x1 (pixels across) with `ridges` ridges.
  */
-function drawCorduroy(g, x0, x1, height, ridges) {
+function drawCorduroy(g, x0, x1, height, ridges, contrast = 14) {
   const width = x1 - x0;
   const period = width / ridges;
   for (let x = x0; x < x1; x++) {
     const phase = ((x - x0) % period) / period;
     // A ridge: light on the side the sun is, a shadow in the groove.
     const light = Math.cos(phase * Math.PI * 2);
-    const shade = Math.round(228 + light * 14);
+    const shade = Math.round(228 + light * contrast);
     g.fillStyle = `rgb(${shade - 6}, ${shade}, ${Math.min(255, shade + 10)})`;
     g.fillRect(x, 0, 1, height);
   }
@@ -516,10 +516,21 @@ function groomedTexture() {
   canvas.width = 512;
   canvas.height = 256;
   const g = canvas.getContext('2d');
-  drawCorduroy(g, 0, 512, 256, 128);
+  drawCorduroy(g, 0, 512, 256, 128, 22);
   // The seam between two passes of the groomer.
-  g.fillStyle = 'rgba(200, 210, 222, 0.8)';
-  g.fillRect(0, 0, 3, 256);
+  g.fillStyle = 'rgba(196, 206, 220, 0.9)';
+  g.fillRect(0, 0, 4, 256);
+  // A classic track set in the middle of each pass (the texture is 4 m wide: 128 px a meter), two grooves 17 cm
+  // out from the middle, so the area is seen as trails from afar too.
+  for (const middle of [256 - 22, 256 + 22]) {
+    const groove = g.createLinearGradient(middle - 6, 0, middle + 6, 0);
+    groove.addColorStop(0, 'rgba(150, 165, 185, 0)');
+    groove.addColorStop(0.3, 'rgba(150, 165, 185, 0.75)');
+    groove.addColorStop(0.7, 'rgba(185, 198, 214, 0.75)');
+    groove.addColorStop(1, 'rgba(185, 198, 214, 0)');
+    g.fillStyle = groove;
+    g.fillRect(middle - 6, 0, 12, 256);
+  }
   const texture = repeatingTexture(canvas);
   texture.wrapS = THREE.RepeatWrapping;
   return texture;
@@ -607,7 +618,9 @@ function narrowTexture() {
   const g = canvas.getContext('2d');
   g.fillStyle = '#e9eef4';
   g.fillRect(0, 0, 128, 512);
-  for (let k = 0; k < 700; k++) {
+  // Groomed too, as every trail: corduroy across it, softer and a little uneven over it.
+  drawCorduroy(g, 14, 114, 512, 24);
+  for (let k = 0; k < 260; k++) {
     const x = 20 + Math.random() * 88;
     const y = Math.random() * 512;
     const shade = 195 + Math.random() * 45;
@@ -659,13 +672,18 @@ function wobble(along, seed) {
 }
 
 /** The trails: along the trail network's edges, wide or narrow as the map has them, each with its cross-section. */
-function trailMeshes(course, heightAt, m, keep) {
+function trailMeshes(course, heightAt, m, keep, drawnWide) {
   const parts = { wide: { positions: [], uvs: [], index: [] }, narrow: { positions: [], uvs: [], index: [] } };
   course.graph.edges.forEach((edge, number) => {
     if (edge.points.length < 2) return;
     const pts = smoothLine(edge.points);
-    const mid = pts[Math.floor(pts.length / 2)];
-    const wide = course.trailAt(mid.x, mid.y).key === 'wide';
+    // Wide or narrow as the line on the map is drawn (see trailWidths); else by most of the trail's own pixels.
+    let wide = drawnWide[number];
+    if (wide == null) {
+      let votes = 0;
+      for (const p of edge.points) votes += course.trailAt(p.x, p.y).key === 'wide' ? 1 : -1;
+      wide = votes > 0;
+    }
     const part = wide ? parts.wide : parts.narrow;
     const section = wide ? WIDE_SECTION : NARROW_SECTION;
     const first = part.positions.length / 3;
