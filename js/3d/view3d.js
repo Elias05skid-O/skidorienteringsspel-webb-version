@@ -5,6 +5,7 @@
 import * as THREE from '../vendor/three.min.js';
 import { buildWorld } from './world.js';
 import { placeOf } from './places.js';
+import { SkierRig } from './skier3d.js';
 
 /** The eyes are this high (m) above the snow. */
 const EYE_HEIGHT = 1.7;
@@ -17,7 +18,7 @@ const HEIGHT_SECONDS = 0.25;
 /** The map holder's picture has this many pixels each way. */
 const HOLDER_PIXELS = 768;
 /** The map holder, as seen: low on the chest, or lifted up to read. */
-const HOLDER_DOWN = { y: -0.27, z: -0.5, tilt: -0.7, size: 0.24 };
+const HOLDER_DOWN = { y: -0.34, z: -0.5, tilt: -0.8, size: 0.2 };
 const HOLDER_UP = { y: -0.05, z: -0.5, tilt: -0.12, size: 0.3 };
 /** The holder goes up or down in about this many seconds. */
 const HOLDER_SECONDS = 0.15;
@@ -68,6 +69,17 @@ export class FirstPersonView {
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.05, sky.fogFar + 60);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
+    // The skier's own skis, poles and arms, and the map holder: drawn after the world, in the eyes' space, so the
+    // snow or a tree never cuts them.
+    this.rigScene = new THREE.Scene();
+    this.rigScene.add(new THREE.HemisphereLight(0xf2f7ff, 0x9aa4ae, 2.2));
+    const rigSun = new THREE.DirectionalLight(sky.sun, 1.2);
+    rigSun.position.set(-0.5, 1, 0.4);
+    this.rigScene.add(rigSun);
+    this.rigCamera = new THREE.PerspectiveCamera(70, 1, 0.02, 20);
+    this.rig = new SkierRig();
+    this.rigScene.add(this.rig.group);
+    this.renderer.autoClear = false;
     this.buildHolder();
     this.resize();
     this.onResize = () => this.resize();
@@ -93,13 +105,8 @@ export class FirstPersonView {
     const map = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
       new THREE.MeshBasicMaterial({ map: this.holderTexture, fog: false }));
     this.holder.add(board, map);
-    // Drawn over the world, never cut by a tree or the snow when it is close.
-    for (const part of [board, map]) {
-      part.renderOrder = 10;
-      part.material.depthTest = false;
-    }
-    map.renderOrder = 11;
-    this.camera.add(this.holder);
+    map.position.z = 0.002;
+    this.rigScene.add(this.holder);
   }
 
   resize() {
@@ -113,6 +120,9 @@ export class FirstPersonView {
     // A narrow screen (a phone held upright) sees more to the sides.
     this.camera.fov = this.camera.aspect < 1 ? 85 : 70;
     this.camera.updateProjectionMatrix();
+    this.rigCamera.aspect = this.camera.aspect;
+    this.rigCamera.fov = this.camera.fov;
+    this.rigCamera.updateProjectionMatrix();
   }
 
   /** Called after each frame of the race. */
@@ -127,11 +137,14 @@ export class FirstPersonView {
     this.bob += realSeconds * BOB_RATE * Math.PI * 2 * (speedShare > 0.05 ? 1 : 0);
     const target = ground + EYE_HEIGHT + Math.sin(this.bob) * BOB_METERS * speedShare;
     this.eyeY = this.eyeY == null ? target : this.eyeY + (target - this.eyeY) * (1 - Math.exp(-realSeconds / HEIGHT_SECONDS));
-    this.camera.position.set(p.x * m, this.eyeY, p.y * m);
+    const sway = this.rig.update(realSeconds, { speedKmh: race.skier.speedKmh, trail: race.trail?.key ?? 'none',
+      grade: Number.isFinite(race.grade) ? race.grade : 0 });
+    // Skating, the eyes go over to each side in turn.
+    this.camera.position.set(p.x * m + Math.cos(heading) * sway, this.eyeY, p.y * m + Math.sin(heading) * sway);
     // Looking a little down, more so downhill, as a skier looks at the way ahead.
     const ahead = this.world.heightAt(p.x + Math.sin(heading) * 8 / m, p.y - Math.cos(heading) * 8 / m);
     const slope = Math.atan2(ahead - ground, 8);
-    this.camera.rotation.set(-0.08 + slope * 0.6, -heading, 0);
+    this.camera.rotation.set(-0.08 + slope * 0.6, -heading, -sway * 0.25);
 
     this.dome.position.copy(this.camera.position);
     this.updateHolder(realSeconds);
@@ -139,7 +152,10 @@ export class FirstPersonView {
       this.hint.classList.add('faded');
       this.hintUntil = 0;
     }
+    this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
+    this.renderer.clearDepth();
+    this.renderer.render(this.rigScene, this.rigCamera);
   }
 
   /** Copies the middle of the race's map drawing into the holder, and moves the holder up or down. */
@@ -164,6 +180,7 @@ export class FirstPersonView {
     window.removeEventListener('keydown', this.onKey);
     if (this.onResize) window.removeEventListener('resize', this.onResize);
     this.world?.dispose();
+    this.rig?.dispose();
     this.holderTexture?.dispose();
     this.renderer?.dispose();
     this.canvas.remove();
