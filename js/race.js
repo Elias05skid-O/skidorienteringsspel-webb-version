@@ -839,30 +839,6 @@ class Race {
 
   // ---------------------------------------------------------------- the race
 
-  /**
-   * In 3D: the kind of trail here as the map draws it (the 3D world measured each trail's line: wide and solid,
-   * or narrow and dashed), not as the trail picture says; it decides how fast one goes, skating or poling, and
-   * what the box says. Open ski areas (the green grid) and off the trails stay as they were.
-   */
-  trailIn3d(at, found) {
-    const wide = this.view3d?.world?.edgeWide;
-    if (!wide || found === TrailType.NONE) return found;
-    const ix = Math.round(at.x);
-    const iy = Math.round(at.y);
-    const t = this.course.trailTypes[iy * this.course.width + ix];
-    if (t !== 1 && t !== 2) return found;
-    // Following a trail: that trail (at a crossing the nearest could be the other one).
-    let edge = this.fp?.onTrail && this.follower?.edge >= 0 ? this.follower.edge : -1;
-    if (edge < 0) {
-      const place = this.course.graph.nearest(at);
-      if (!place || place.gap * this.course.metersPerPixel > 6) return found;
-      edge = place.edge;
-    }
-    const drawn = wide[edge];
-    if (drawn == null) return found;
-    return drawn ? TrailType.WIDE : TrailType.NARROW;
-  }
-
   /** In 3D: whether the trails are followed by themselves (T switches it). */
   get followTrails() {
     return this.followTrailsChosen ?? FP_FOLLOW_TRAILS;
@@ -957,8 +933,7 @@ class Race {
     // Skiing freely an open ski area (the green grid) is as fast as a wide trail; following the trails and with
     // the SkiErg the map is read as before.
     const free = this.player || (!this.erg && this.mode !== SkiingMode.TRAILS);
-    let found = free ? this.course.freeSkiingAt(at.x, at.y) : this.course.trailAt(at.x, at.y);
-    if (this.firstPerson) found = this.trailIn3d(at, found);
+    const found = free ? this.course.freeSkiingAt(at.x, at.y) : this.course.trailAt(at.x, at.y);
     const trail = this.options.trailOverride ? this.options.trailOverride(at, found) : found;
     let grade;
     if (!this.player && this.mode === SkiingMode.TRAILS) this.readTrailPad(realSeconds);
@@ -1303,7 +1278,7 @@ class Race {
       }
       fp.lookOff += ((drifting ? steer * 0.3 : 0) - fp.lookOff) * (1 - Math.exp(-real / 0.2));
       const centre = this.follower.here(Stop.NONE).position;
-      const type = this.trailIn3d(centre, this.course.trailAt(centre.x, centre.y));
+      const type = this.course.trailAt(centre.x, centre.y);
       const half = (type === TrailType.WIDE ? 2.5 : 0.8) + FP_LEAVE_METERS;
       if (Math.abs(fp.offset) > half) {
         // Out of the trail: cutting across from here, turned a little that way.

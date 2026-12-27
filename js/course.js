@@ -1,6 +1,8 @@
 // Loads a course prepared by the Mac game's export (WebExport.java): the map, the trails, the speeds, the
 // heights and the trail network.
 import { blockedWater } from './water.js';
+import { readTrailKinds } from './trailKinds.js';
+import { IS_TEST } from './site.js';
 import { TrailGraph, joinUnderSymbol } from './trailGraph.js';
 
 export const TrailType = {
@@ -14,9 +16,33 @@ const STEP = 2;
 
 let catalogPromise = null;
 
+/**
+ * Courses only the test version shows for now (in every mode, and as a map for Dagens bana): left out of the
+ * catalog on the real game. Take an id out of the list to show the course everywhere again.
+ */
+const TEST_ONLY_COURSES = new Set([
+  'internationella-2027-h21-medel-2027-02-09', // Förberedelser Lillehammer VM #1
+]);
+
 export function loadCatalog() {
-  catalogPromise ??= fetchJson('data/catalog.json');
+  catalogPromise ??= fetchJson('data/catalog.json').then((catalog) => (IS_TEST ? catalog : withoutTestOnly(catalog)));
   return catalogPromise;
+}
+
+/** The catalog without the test-only courses, and without classes, events and years left empty by that. */
+function withoutTestOnly(catalog) {
+  const categories = catalog.categories.map((category) => ({
+    ...category,
+    years: category.years.map((year) => ({
+      ...year,
+      events: year.events.map((event) => ({
+        ...event,
+        classes: event.classes.map((c) => ({ ...c, courses: c.courses.filter((course) => !TEST_ONLY_COURSES.has(course.id)) }))
+          .filter((c) => c.courses.length > 0),
+      })).filter((event) => event.classes.length > 0),
+    })).filter((year) => year.events.length > 0),
+  })).filter((category) => category.years.length > 0);
+  return { ...catalog, categories };
 }
 
 const loaded = new Map();
@@ -34,6 +60,7 @@ export function loadCourse(id) {
 }
 
 async function load(id) {
+  if (!IS_TEST && TEST_ONLY_COURSES.has(id)) throw new Error('Den här banan finns bara i testversionen just nu');
   const base = `data/courses/${id}/`;
   const [data, map, trails] = await Promise.all([
     fetchJson(base + 'course.json'), loadImage(base + 'map.png'), loadImage(base + 'trails.png'),
@@ -143,6 +170,19 @@ function startSymbolRadius(map, start, metersPerPixel) {
   return Math.min(corner * START_MARGIN + 2, START_REACH_METERS / metersPerPixel);
 }
 
+/** Whether the trails' kinds are read from the map (trailKinds.js); false: as the trail picture says. */
+const READ_TRAIL_KINDS = true;
+
+/** The colours of an image's pixels (RGBA bytes). */
+function mapPixels(image, width, height) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  g.drawImage(image, 0, 0);
+  return g.getImageData(0, 0, width, height).data;
+}
+
 export class Course {
   constructor(data, map, trailTypes) {
     this.id = data.id;
@@ -167,8 +207,23 @@ export class Course {
     this.map = map;
     /** A sharper copy of the map with more pixels, for zooming in, once it has been loaded; else null. */
     this.detail = null;
-    this.trailTypes = trailTypes;
     this.blocked = null;
+    // The kind of each trail as the map draws it (a thick line wide, a thin one narrow, white dashes inside a
+    // snowmobile track, skied as fast as a wide trail), and the trail picture put right by it (trailKinds.js).
+    const read = READ_TRAIL_KINDS ? readTrailKinds(mapPixels(map, this.width, this.height), this.width, this.height,
+      this.graph, this.metersPerPixel, trailTypes) : null;
+    this.trailTypes = read ? read.types : trailTypes;
+    /** For each edge of the network: 'wide', 'narrow', 'scooter', or null if not known. */
+    this.trailKinds = read ? read.kinds : null;
+    this.scooter = read ? read.scooter : null;
+  }
+
+  /** True on a snowmobile track. */
+  isScooter(x, y) {
+    const ix = Math.round(x);
+    const iy = Math.round(y);
+    if (!this.scooter || ix < 0 || iy < 0 || ix >= this.width || iy >= this.height) return false;
+    return this.scooter[iy * this.width + ix] === 1;
   }
 
   /**

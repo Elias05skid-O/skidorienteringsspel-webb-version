@@ -4,7 +4,7 @@
 // its profile (places.js). Map pixel (x, y) is world (x · m, height, y · m), m the meters per pixel: north is -z.
 import * as THREE from '../vendor/three.min.js';
 import { isWater } from '../water.js';
-import { isBlack, readBlackPrint, trailWidths } from './mapFeatures.js';
+import { isBlack, readBlackPrint } from './mapFeatures.js';
 
 /** The heights are shown this many times as steep as they are, so a slope of 8 % looks like one. */
 const VERTICAL = 1.7;
@@ -127,9 +127,7 @@ export function buildWorld(course, profile) {
   group.add(chunked(groundMesh, keep));
 
   group.add(chunkedAll(groomedAreas(course, heightAt, m, width, height, keep), keep));
-  // Each trail wide or narrow as drawn on the map; the game in 3D skis it so too (race.js trailIn3d).
-  const edgeWide = settleShortTrails(trailWidths(rgba, width, height, course.graph.edges), course.graph, m);
-  group.add(chunkedAll(trailMeshes(course, heightAt, m, keep, edgeWide), keep));
+  group.add(chunkedAll(trailMeshes(course, heightAt, m, keep), keep));
   group.add(forest(course, ground, cleared, heightAt, m, width, height, profile, keep));
   group.add(chunkedAll(houses(print.buildings, heightAt, m, width, keep), keep));
   group.add(powerLines(print.powerLines, heightAt, m, keep));
@@ -138,7 +136,6 @@ export function buildWorld(course, profile) {
   return {
     group,
     heightAt,
-    edgeWide,
     dispose() { for (const d of disposables) d.dispose(); },
   };
 }
@@ -319,48 +316,6 @@ function groundHeights(course, lakes, width, height) {
       return (h(c, r) * (1 - tx) + h(c + 1, r) * tx) * (1 - ty) + (h(c, r + 1) * (1 - tx) + h(c + 1, r + 1) * tx) * ty;
     },
   };
-}
-
-/** A trail shorter than this (m) between two crossings is too short to measure: it takes its kind from those round it. */
-const SHORT_TRAIL_METERS = 15;
-
-/**
- * Short bits of trail (at a crossing, a bit between two near crossings) are measured over the crossing's green and
- * come out too thick: each takes the kind of the trail it goes on most straight from, at either end.
- */
-function settleShortTrails(wide, graph, m) {
-  if (wide.every((v) => v == null)) return wide;
-  const out = [...wide];
-  const short = (e) => e.points.length * m < SHORT_TRAIL_METERS;
-  graph.edges.forEach((e, k) => { if (short(e)) out[k] = null; });
-  const way = (e, atStart) => {
-    // The direction away from a node, along the edge's first few meters.
-    const pts = e.points;
-    const n = Math.min(pts.length - 1, Math.max(1, Math.round(6 / m)));
-    const a = atStart ? pts[0] : pts[pts.length - 1];
-    const b = atStart ? pts[n] : pts[pts.length - 1 - n];
-    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
-  };
-  for (let round = 0; round < 4; round++) {
-    graph.edges.forEach((e, k) => {
-      if (out[k] != null || !short(e)) return;
-      let best = null;
-      for (const [node, atStart] of [[e.from, true], [e.to, false]]) {
-        const mine = way(e, atStart);
-        for (const j of graph.edgesAt(node)) {
-          if (j === k || out[j] == null) continue;
-          const other = graph.edges[j];
-          const theirs = way(other, other.from === node);
-          // Straight on: the other leaves the node the opposite way of this one.
-          const straight = -(mine.x * theirs.x + mine.y * theirs.y);
-          if (!best || straight > best.straight) best = { straight, wide: out[j] };
-        }
-      }
-      if (best) out[k] = best.wide;
-    });
-  }
-  return out;
 }
 
 /** The size of the squares the big meshes are cut in (m): small enough that most are out of sight. */
@@ -685,6 +640,37 @@ function narrowTexture() {
   return repeatingTexture(canvas);
 }
 
+/** A snowmobile track's look: packed by the machine's belt, its ribs across, rough and uneven over it. */
+function scooterTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 512;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#e6ebf2';
+  g.fillRect(0, 0, 128, 512);
+  drawCorduroy(g, 12, 116, 512, 22, 10);
+  // The belt's ribs across the track, every few centimetres, broken and uneven.
+  for (let y = 0; y < 512; y += 6) {
+    g.fillStyle = `rgba(185, 196, 212, ${0.25 + Math.random() * 0.2})`;
+    g.fillRect(16 + Math.random() * 6, y, 96 - Math.random() * 12, 2);
+  }
+  for (let k = 0; k < 220; k++) {
+    const shade = 200 + Math.random() * 50;
+    g.fillStyle = `rgba(${shade - 8}, ${shade}, ${shade + 12}, ${0.2 + Math.random() * 0.25})`;
+    g.beginPath();
+    g.ellipse(16 + Math.random() * 96, Math.random() * 512, 3 + Math.random() * 8, 2 + Math.random() * 6, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  const edge = g.createLinearGradient(0, 0, 128, 0);
+  edge.addColorStop(0, '#f8fafc');
+  edge.addColorStop(0.14, 'rgba(248, 250, 252, 0)');
+  edge.addColorStop(0.86, 'rgba(248, 250, 252, 0)');
+  edge.addColorStop(1, '#f8fafc');
+  g.fillStyle = edge;
+  g.fillRect(0, 0, 128, 512);
+  return repeatingTexture(canvas);
+}
+
 function repeatingTexture(canvas) {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -709,6 +695,12 @@ const NARROW_SECTION = [
 ];
 /** The banks of a wide trail come down to nothing this near (m) a junction or an end, so one can get through. */
 const BANK_FADE_METERS = 9;
+/** A snowmobile track: about as wide as the machine, soft at the edges. */
+const SCOOTER_METERS = 2.4;
+const SCOOTER_SECTION = [
+  [-SCOOTER_METERS / 2 - 0.4, 0.02, 0], [-SCOOTER_METERS / 2, 0.14, 0.14], [-SCOOTER_METERS / 4, 0.05, 0.32],
+  [0, 0.06, 0.5], [SCOOTER_METERS / 4, 0.05, 0.68], [SCOOTER_METERS / 2, 0.14, 0.86], [SCOOTER_METERS / 2 + 0.4, 0.02, 1],
+];
 
 /** A smooth, uneven wobble along a trail: from -1 to 1, changing over a few meters. */
 function wobble(along, seed) {
@@ -717,22 +709,24 @@ function wobble(along, seed) {
 }
 
 /** The trails: along the trail network's edges, wide or narrow as the map has them, each with its cross-section. */
-function trailMeshes(course, heightAt, m, keep, drawnWide) {
-  const parts = { wide: { positions: [], uvs: [], index: [] }, narrow: { positions: [], uvs: [], index: [] } };
+function trailMeshes(course, heightAt, m, keep) {
+  const part = () => ({ positions: [], uvs: [], index: [] });
+  const parts = { wide: part(), narrow: part(), scooter: part() };
   course.graph.edges.forEach((edge, number) => {
     if (edge.points.length < 2) return;
     const pts = smoothLine(edge.points);
-    // Wide or narrow as the line on the map is drawn (see trailWidths); else by most of the trail's own pixels.
-    let wide = drawnWide[number];
-    if (wide == null) {
-      let votes = 0;
-      for (const p of edge.points) votes += course.trailAt(p.x, p.y).key === 'wide' ? 1 : -1;
-      wide = votes > 0;
-      drawnWide[number] = wide;
+    // The kind as the map draws the trail (trailKinds.js); else as the trail picture says at its middle.
+    let kind = course.trailKinds?.[number];
+    if (!kind) {
+      const mid = pts[Math.floor(pts.length / 2)];
+      kind = course.trailAt(mid.x, mid.y).key === 'wide' ? 'wide' : 'narrow';
     }
-    const part = wide ? parts.wide : parts.narrow;
-    const section = wide ? WIDE_SECTION : NARROW_SECTION;
-    const first = part.positions.length / 3;
+    const wide = kind === 'wide';
+    const scooter = kind === 'scooter';
+    const out = parts[kind];
+    const section = wide ? WIDE_SECTION : scooter ? SCOOTER_SECTION : NARROW_SECTION;
+    const half = wide ? WIDE_METERS / 2 : scooter ? SCOOTER_METERS / 2 : NARROW_METERS / 2;
+    const first = out.positions.length / 3;
     const alongs = [0];
     for (let k = 1; k < pts.length; k++) alongs.push(alongs[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y) * m);
     const total = alongs[alongs.length - 1];
@@ -745,45 +739,62 @@ function trailMeshes(course, heightAt, m, keep, drawnWide) {
       const ny = (b.x - a.x) / length;
       const along = alongs[k];
       const fromEnd = Math.min(along, total - along);
-      // Wide: the banks shrink near the ends. Narrow: wider and narrower, and up and down, unevenly.
+      // Wide: smooth and even, the banks shrinking near the ends. Narrow: a little wider and narrower, and a
+      // little up and down. A snowmobile track: bumpy, the bumps not the same on both sides, so one rocks.
       const bank = wide ? Math.max(0, Math.min(1, fromEnd / BANK_FADE_METERS - 0.25)) : 1;
-      const spread = wide ? 1 : 1 + 0.22 * wobble(along, seed);
-      const bump = wide ? 0 : 0.05 * wobble(along * 1.6, seed + 3);
-      const shift = wide ? 0 : 0.12 * wobble(along * 0.7, seed + 9);
+      const spread = wide ? 1 : 1 + (scooter ? 0.12 : 0.22) * wobble(along, seed);
+      const shift = wide ? 0 : (scooter ? 0.2 : 0.12) * wobble(along * 0.7, seed + 9);
       for (const [side, up, u] of section) {
         const isBank = wide && Math.abs(side) > WIDE_METERS / 2 + 0.1;
         const meters = side * spread + shift;
         const x = pts[k].x + nx * meters / m;
         const y = pts[k].y + ny * meters / m;
-        const lift = isBank ? 0.04 + (up - 0.04) * bank : up + bump * (1 - Math.abs(side) / NARROW_METERS);
-        part.positions.push(x * m, heightAt(x, y) + lift, y * m);
-        part.uvs.push(u, along / (wide ? 6 : 3));
+        const inner = Math.max(0, 1 - Math.abs(side) / half);
+        let lift = up;
+        if (isBank) lift = 0.04 + (up - 0.04) * bank;
+        else if (scooter) lift = up + trailBumps(along, side, seed) * Math.min(1, inner * 2.5);
+        else if (!wide) lift = up + (0.05 * wobble(along * 1.6, seed + 3) + 0.035 * trailBumps(along * 1.3, side, seed)) * inner;
+        out.positions.push(x * m, heightAt(x, y) + lift, y * m);
+        out.uvs.push(u, along / (wide ? 6 : 3));
       }
       if (k > 0) {
         const n = section.length;
         const row = first + (k - 1) * n;
         for (let j = 0; j < n - 1; j++) {
           const p = row + j;
-          part.index.push(p, p + n, p + 1, p + 1, p + n, p + n + 1);
+          out.index.push(p, p + n, p + 1, p + 1, p + n, p + n + 1);
         }
       }
     }
   });
   const group = new THREE.Group();
-  for (const [kind, part] of Object.entries(parts)) {
-    if (part.index.length === 0) continue;
+  const offsets = { wide: -3, scooter: -2.5, narrow: -2 };
+  for (const [kind, out] of Object.entries(parts)) {
+    if (out.index.length === 0) continue;
     const geometry = keep(new THREE.BufferGeometry());
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(part.positions, 3));
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(part.uvs, 2));
-    geometry.setIndex(part.index);
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(out.positions, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(out.uvs, 2));
+    geometry.setIndex(out.index);
     geometry.computeVertexNormals();
-    const material = keep(new THREE.MeshLambertMaterial({ map: keep(kind === 'wide' ? wideTexture() : narrowTexture()),
-      // Where trails meet, the wide one is drawn over the narrow one.
-      polygonOffset: true, polygonOffsetFactor: kind === 'wide' ? -3 : -2, polygonOffsetUnits: kind === 'wide' ? -3 : -2,
+    const texture = kind === 'wide' ? wideTexture() : kind === 'scooter' ? scooterTexture() : narrowTexture();
+    const material = keep(new THREE.MeshLambertMaterial({ map: keep(texture),
+      // Where trails meet, the wider one is drawn over the narrower one.
+      polygonOffset: true, polygonOffsetFactor: offsets[kind], polygonOffsetUnits: offsets[kind],
       side: THREE.DoubleSide }));
     group.add(new THREE.Mesh(geometry, material));
   }
   return group;
+}
+
+/**
+ * The bumps of a soft track (m, up or down): short waves along it, a little different on the left and the
+ * right, as a snowmobile leaves them.
+ */
+export function trailBumps(along, side, seed) {
+  const left = Math.sin(along * 2.3 + seed) * 0.6 + Math.sin(along * 4.1 + seed * 1.7) * 0.4;
+  const right = Math.sin(along * 2.3 + seed + 1.3) * 0.6 + Math.sin(along * 3.7 + seed * 0.9) * 0.4;
+  const t = Math.max(0, Math.min(1, side / (SCOOTER_METERS) + 0.5));
+  return 0.09 * (left * (1 - t) + right * t);
 }
 
 /**
