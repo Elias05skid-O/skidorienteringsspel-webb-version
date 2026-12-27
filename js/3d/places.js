@@ -1,19 +1,22 @@
 // How a place looks in 3D: the kind of trees, how dense the forest is, the snow and the sky. Made from pictures
 // of the place (such as frames from films of races there); a course without a place of its own gets DEFAULT.
 // spacing: meters between the trees on each kind of ground on the map (0: no trees), by Ground in world.js:
-// forest, open land, rough open land, slow, walk and fight (the greens), marsh, water, paved, buildings.
+// forest, open land, rough open land, slow, walk and fight (the greens), marsh, water, paved, buildings, lines,
+// private land (olive green: gardens).
 
 const DEFAULT = {
   name: 'Vinterskog',
   trees: { spruce: 0.6, pine: 0.4 },
   treeHeight: [7, 16],
-  spacing: [6, 0, 22, 4.5, 3.5, 2.8, 12, 0, 0, 0, 6],
+  spacing: [6, 0, 22, 4.5, 3.5, 2.8, 12, 0, 0, 0, 6, 22],
   snow: {
     forest: [238, 242, 247],
     open: [246, 248, 251],
     lake: [232, 238, 245],
-    marsh: [240, 244, 248],
-    road: [205, 205, 210],
+    marsh: [232, 238, 244],
+    marshStripe: [218, 228, 238],
+    yard: [244, 246, 249],
+    road: [196, 192, 190],
     trailEdge: [235, 239, 245],
     groomed: [222, 229, 237],
   },
@@ -29,7 +32,7 @@ const ARVIDSJAUR = {
   name: 'Arvidsjaur',
   trees: { pine: 0.85, spruce: 0.15 },
   treeHeight: [9, 17],
-  spacing: [8.5, 0, 25, 5.5, 4.5, 3.5, 14, 0, 0, 0, 8.5],
+  spacing: [8.5, 0, 25, 5.5, 4.5, 3.5, 14, 0, 0, 0, 8.5, 25],
   sky: { ...DEFAULT.sky, sunHeight: 0.18, fogFar: 360 },
 };
 

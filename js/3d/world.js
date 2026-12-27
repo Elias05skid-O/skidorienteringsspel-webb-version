@@ -4,6 +4,7 @@
 // its profile (places.js). Map pixel (x, y) is world (x · m, height, y · m), m the meters per pixel: north is -z.
 import * as THREE from '../vendor/three.min.js';
 import { isWater } from '../water.js';
+import { isBlack, readBlackPrint } from './mapFeatures.js';
 
 /** The ground's mesh has a corner every this many meters. */
 const GROUND_STEP = 3;
@@ -20,15 +21,59 @@ const TREE_TRAIL_ROOM = 2.5;
 const FULL_FOREST_AREA = 1.6e6;
 /** The trees are in squares of this size (m), so those out of sight are not drawn. */
 const CHUNK_METERS = 120;
+/** No trees this near (m) a power line. */
+const POWER_LINE_CLEARING = 7;
+/** Marks a straight line, `half` pixels to each side, with `value`. */
+function paintLine(mask, width, height, line, half, value) {
+  const length = Math.hypot(line.x2 - line.x1, line.y2 - line.y1);
+  const r = Math.ceil(half);
+  for (let s = 0; s <= length; s += 0.5) {
+    const cx = line.x1 + (line.x2 - line.x1) * s / length;
+    const cy = line.y1 + (line.y2 - line.y1) * s / length;
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (dx * dx + dy * dy > half * half) continue;
+        const x = Math.round(cx + dx);
+        const y = Math.round(cy + dy);
+        if (x >= 0 && y >= 0 && x < width && y < height) mask[y * width + x] = value;
+      }
+    }
+  }
+}
 
 /** What the map shows at a pixel, for the ground and the trees. */
 const Ground = { FOREST: 0, OPEN: 1, ROUGH_OPEN: 2, SLOW: 3, WALK: 4, FIGHT: 5, MARSH: 6, WATER: 7, PAVED: 8,
-  BUILDING: 9, LINE: 10 };
+  BUILDING: 9, LINE: 10, YARD: 11 };
 
+/**
+ * The small things on the ground (meters between them, by Ground; none where left out): young trees (the
+ * undergrowth of dense forest, and on clear-cuts and open land), stumps (clear-cuts) and tufts of grass, sedge
+ * and heather through the snow (open land and marshes).
+ */
+const UNDERGROWTH = {
+  [Ground.FOREST]: { young: 20 },
+  [Ground.OPEN]: { young: 15, stump: 11, tuft: 6 },
+  [Ground.ROUGH_OPEN]: { young: 9, stump: 16, tuft: 6 },
+  [Ground.SLOW]: { young: 12 },
+  [Ground.WALK]: { young: 7 },
+  [Ground.FIGHT]: { young: 4.5 },
+  [Ground.MARSH]: { tuft: 2.2, young: 16 },
+  [Ground.YARD]: { young: 30 },
+};
+
+/**
+ * What a map colour is, by the orienteering map standards (ISOM / ISSkiOM): white forest, yellow open land (full
+ * yellow open, light yellow rough open with scattered trees), green slow to fight, blue water and marsh, brown
+ * paved areas and roads, olive green private land (gardens round houses), black buildings and lines.
+ */
 function classify(r, g, b) {
   if (r > 236 && g > 236 && b > 236) return Ground.FOREST;
   if (isWater(r, g, b)) return g - r > 100 && r < 150 ? Ground.WATER : Ground.MARSH;
-  if (r < 90 && g < 90 && b < 90) return Ground.BUILDING;
+  if (isBlack(r, g, b)) return Ground.BUILDING;
+  // Olive green: private land, gardens.
+  if (b < 90 && r > 90 && g > r && g - r < 60 && g < 200) return Ground.YARD;
+  // Brown fill: a paved area, or a road between its black edges.
+  if (r > 200 && r - g > 45 && g - b < 40 && b > 100 && g > 120) return Ground.PAVED;
   // The purple course print, brown contours, the green trail lines: lines over the ground, not ground.
   if (b > 200 && r > 120 && g < r - 25) return Ground.LINE;
   if (r > 150 && g < 140 && b < 90 && r - g > 50) return Ground.LINE;
@@ -52,8 +97,16 @@ export function buildWorld(course, profile) {
   // The ground at each pixel, lines (contours, trail lines, the course) read as the ground round them.
   const ground = new Uint8Array(width * height);
   for (let i = 0; i < ground.length; i++) ground[i] = classify(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]);
+  // The black print: buildings stay, roads drawn in black are paved, other black lines are the ground round them.
+  const print = readBlackPrint(rgba, width, height, m);
+  for (let i = 0; i < ground.length; i++) if (ground[i] === Ground.BUILDING && !print.building[i]) ground[i] = Ground.LINE;
   fillLines(ground, width, height);
+  for (const road of print.roads) paintLine(ground, width, height, road, road.half + 1, Ground.PAVED);
+  // Under power lines the forest is cleared.
+  const cleared = new Uint8Array(width * height);
+  for (const line of print.powerLines) paintLine(cleared, width, height, line, POWER_LINE_CLEARING / m, 1);
   const lakes = findLakes(ground, width, height);
+  marshes(ground, lakes, width, height);
 
   const heights = groundHeights(course, lakes, width, height);
   const heightAt = (x, y) => heights.at(x, y);
@@ -68,7 +121,9 @@ export function buildWorld(course, profile) {
   group.add(groundMesh);
 
   group.add(trailMeshes(course, heightAt, m, keep));
-  group.add(forest(course, ground, heightAt, m, width, height, profile, keep));
+  group.add(forest(course, ground, cleared, heightAt, m, width, height, profile, keep));
+  group.add(houses(print.buildings, heightAt, m, width, keep));
+  group.add(powerLines(print.powerLines, heightAt, m, keep));
   group.add(courseMarks(course, heightAt, m, keep));
 
   return {
@@ -114,6 +169,36 @@ function fillLines(ground, width, height) {
       if (ground[i] === Ground.LINE) ground[i] = Ground.FOREST;
     }
   }
+}
+
+/**
+ * Marshes: blue that is not a lake (the map's thin blue stripes) is marsh, and so is the white between the stripes,
+ * where the marsh's stripes are all round.
+ */
+function marshes(ground, lakes, width, height) {
+  for (let i = 0; i < ground.length; i++) if (ground[i] === Ground.WATER && lakes.label[i] < 0) ground[i] = Ground.MARSH;
+  // How much marsh there is in each 9 × 9 square round a pixel (summed-area table).
+  const sums = new Int32Array((width + 1) * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let row = 0;
+    for (let x = 0; x < width; x++) {
+      row += ground[y * width + x] === Ground.MARSH ? 1 : 0;
+      sums[(y + 1) * (width + 1) + x + 1] = sums[y * (width + 1) + x + 1] + row;
+    }
+  }
+  const R = 4;
+  const turn = [];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (ground[i] !== Ground.FOREST) continue;
+      const x0 = Math.max(0, x - R); const x1 = Math.min(width, x + R + 1);
+      const y0 = Math.max(0, y - R); const y1 = Math.min(height, y + R + 1);
+      const marsh = sums[y1 * (width + 1) + x1] - sums[y0 * (width + 1) + x1] - sums[y1 * (width + 1) + x0] + sums[y0 * (width + 1) + x0];
+      if (marsh > (x1 - x0) * (y1 - y0) * 0.22) turn.push(i);
+    }
+  }
+  for (const i of turn) ground[i] = Ground.MARSH;
 }
 
 /** The lakes: pieces of water with some of it well inside. Returns a label per pixel (-1 none) and the count. */
@@ -280,7 +365,12 @@ function groundImage(ground, lakes, trailTypes, width, height, profile) {
       let c = snow.forest;
       if (lakes.label[i] >= 0) c = snow.lake;
       else if (ground[i] === Ground.OPEN || ground[i] === Ground.ROUGH_OPEN) c = snow.open;
-      else if (ground[i] === Ground.MARSH) c = snow.marsh;
+      else if (ground[i] === Ground.YARD) c = snow.yard;
+      else if (ground[i] === Ground.MARSH) {
+        // A marsh: flat, a little blue-grey, in long thin stripes as on the map.
+        c = snow.marsh;
+        if ((y >> 1) % 5 === 0) c = snow.marshStripe;
+      }
       else if (ground[i] === Ground.PAVED || ground[i] === Ground.BUILDING) c = snow.road;
       const t = trailTypes[i];
       let n = (random() - 0.5) * 10;
@@ -552,7 +642,7 @@ function mergeGeometries(list) {
  * The trees: spaced as dense as the map's ground says (profile.spacing, meters between trees), never on trails,
  * lakes, open land or roads, in squares (CHUNK_METERS) so those out of sight are skipped.
  */
-function forest(course, ground, heightAt, m, width, height, profile, keep) {
+function forest(course, ground, cleared, heightAt, m, width, height, profile, keep) {
   const room = (TREE_TRAIL_ROOM + WIDE_METERS / 2) / m;
   const nearTrail = new Uint8Array(width * height);
   const t = course.trailTypes;
@@ -590,9 +680,33 @@ function forest(course, ground, heightAt, m, width, height, profile, keep) {
       if (ix >= width || iy >= height) continue;
       const i = iy * width + ix;
       const spacing = profile.spacing[ground[i]];
-      if (!spacing || nearTrail[i] || t[i] === 3) continue;
-      if (random() > (2 * 2) / (spacing * spacing * thin)) continue;
+      if (nearTrail[i] || t[i] === 3 || cleared[i]) continue;
       if (marks.some((p) => Math.hypot(p.x - x, p.y - y) < clearAround)) continue;
+      // The small things: young trees, stumps, tufts.
+      const small = UNDERGROWTH[ground[i]];
+      if (small) {
+        for (const thing of Object.keys(small)) {
+          if (random() > (2 * 2) / (small[thing] * small[thing] * thin)) continue;
+          const sx = x + (random() - 0.5) * cell;
+          const sy = y + (random() - 0.5) * cell;
+          let shape = thing;
+          let size = 1;
+          if (thing === 'young') {
+            shape = random() < (profile.trees.spruce ?? 0.5) ? 'spruce' : 'pine';
+            size = 0.8 + random() * 2.6;
+          } else if (thing === 'tuft') {
+            size = 0.5 + random() * 0.6;
+          } else {
+            size = 0.8 + random() * 0.5;
+          }
+          const key = `${Math.floor(sx * m / CHUNK_METERS)},${Math.floor(sy * m / CHUNK_METERS)},${shape}`;
+          if (!byChunk.has(key)) byChunk.set(key, []);
+          byChunk.get(key).push([sx * m, heightAt(sx, sy) - (thing === 'young' ? 0.15 : 0.05), sy * m, size,
+            random() * Math.PI * 2]);
+        }
+      }
+      if (!spacing) continue;
+      if (random() > (2 * 2) / (spacing * spacing * thin)) continue;
       // The kind of tree: by the profile's shares.
       let pick = random();
       let kind = kinds[0];
@@ -606,7 +720,9 @@ function forest(course, ground, heightAt, m, width, height, profile, keep) {
   const group = new THREE.Group();
   const material = keep(new THREE.MeshLambertMaterial({ vertexColors: true }));
   const shapes = {};
-  for (const k of kinds) shapes[k] = treeGeometry(k, keep);
+  for (const k of new Set([...kinds, 'spruce', 'pine'])) shapes[k] = treeGeometry(k, keep);
+  shapes.tuft = tuftGeometry(keep);
+  shapes.stump = stumpGeometry(keep);
   const matrix = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
@@ -615,12 +731,227 @@ function forest(course, ground, heightAt, m, width, height, profile, keep) {
     const mesh = new THREE.InstancedMesh(shapes[kind], material, trees.length);
     trees.forEach(([x, y, z, size, turn], i) => {
       q.setFromAxisAngle(up, turn);
-      matrix.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(size * 0.9, size, size * 0.9));
+      const flat = kind === 'tuft' || kind === 'stump' ? 1 : 0.9;
+      matrix.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(size * flat, size, size * flat));
       mesh.setMatrixAt(i, matrix);
     });
     mesh.computeBoundingSphere();
     group.add(mesh);
   }
+  return group;
+}
+
+/** A tuft of grass, sedge or heather through the snow, 1 m high: a few thin blades, straw yellow to brown. */
+function tuftGeometry(keep) {
+  const positions = [];
+  const colors = [];
+  for (let k = 0; k < 5; k++) {
+    const a = k / 5 * Math.PI + 0.3;
+    const lean = 0.25;
+    const tx = Math.cos(a + 1.2) * lean;
+    const tz = Math.sin(a + 1.2) * lean;
+    const w = 0.09;
+    positions.push(-Math.cos(a) * w, 0, -Math.sin(a) * w, Math.cos(a) * w, 0, Math.sin(a) * w, tx, 1 - k * 0.08, tz);
+    const base = [0.45, 0.38, 0.24];
+    const tip = k % 2 ? [0.78, 0.7, 0.46] : [0.66, 0.55, 0.36];
+    colors.push(...base, ...base, ...tip);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  return keep(geometry);
+}
+
+/** A stump on a clear-cut, with snow on its top. */
+function stumpGeometry(keep) {
+  const side = new THREE.CylinderGeometry(0.2, 0.24, 0.4, 7, 1, true).toNonIndexed();
+  side.translate(0, 0.2, 0);
+  const top = new THREE.CircleGeometry(0.21, 7).toNonIndexed();
+  top.rotateX(-Math.PI / 2);
+  top.translate(0, 0.42, 0);
+  const paint = (g, c) => {
+    const n = g.attributes.position.count;
+    const colors = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) colors.set(c, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return g;
+  };
+  const merged = mergeGeometries([paint(side, [0.36, 0.27, 0.2]), paint(top, [0.93, 0.95, 0.97])]);
+  merged.computeVertexNormals();
+  return keep(merged);
+}
+
+/**
+ * The houses: black on the map. A plain rectangle not too large is a house with a pitched, snowy roof, painted
+ * as Swedish houses are (falu red, yellow, white); other shapes are larger buildings with flat roofs, built up
+ * from their pixels.
+ */
+function houses(buildings, heightAt, m, width, keep) {
+  const positions = [];
+  const colors = [];
+  let seed = 4242;
+  const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const quad = (a, b, c, d, color) => {
+    positions.push(...a, ...b, ...c, ...a, ...c, ...d);
+    for (let k = 0; k < 6; k++) colors.push(...color);
+  };
+  const tri = (a, b, c, color) => {
+    positions.push(...a, ...b, ...c);
+    for (let k = 0; k < 3; k++) colors.push(...color);
+  };
+  const snow = [0.93, 0.95, 0.98];
+  const windowColor = [0.16, 0.2, 0.26];
+  const paints = [[0.55, 0.12, 0.1], [0.55, 0.12, 0.1], [0.86, 0.73, 0.42], [0.9, 0.9, 0.87], [0.62, 0.66, 0.68]];
+  for (const b of buildings) {
+    if (b.rect && b.rect.length * b.rect.width * m * m < 450) {
+      const r = b.rect;
+      const ux = Math.cos(r.along);
+      const uy = Math.sin(r.along);
+      const L = r.length * m / 2;
+      const Wd = r.width * m / 2;
+      const cx = r.x * m;
+      const cz = r.y * m;
+      // Corners in world meters, along (u) and across (v) the house.
+      const at = (a, c) => [cx + ux * a - uy * c, cz + uy * a + ux * c];
+      const corners = [at(-L, -Wd), at(L, -Wd), at(L, Wd), at(-L, Wd)];
+      let low = Infinity;
+      let high = -Infinity;
+      for (const [x, z] of corners) { const h = heightAt(x / m, z / m); low = Math.min(low, h); high = Math.max(high, h); }
+      const storeys = L * Wd * 4 > 140 && random() < 0.5 ? 2 : 1;
+      const eaves = high + 2.6 * storeys + 0.4;
+      const base = low - 0.5;
+      const ridge = eaves + Math.min(Wd * 0.75, 3.5);
+      const paint = paints[Math.floor(random() * paints.length)];
+      const P = (x, z, y) => [x, y, z];
+      for (let k = 0; k < 4; k++) {
+        const [x1, z1] = corners[k];
+        const [x2, z2] = corners[(k + 1) % 4];
+        quad(P(x1, z1, base), P(x2, z2, base), P(x2, z2, eaves), P(x1, z1, eaves), paint);
+        // Windows: dark, a little out from the wall, every few meters.
+        const wall = Math.hypot(x2 - x1, z2 - z1);
+        const nx = (z2 - z1) / wall * -0.04;
+        const nz = -(x2 - x1) / wall * -0.04;
+        const count = Math.floor(wall / 3.2);
+        for (let s = 0; s < storeys; s++) {
+          const y0 = high + 0.9 + s * 2.6;
+          for (let w = 0; w < count; w++) {
+            const f0 = (w + 0.5) / count - 0.4 / wall;
+            const f1 = (w + 0.5) / count + 0.4 / wall;
+            const p = (f, y) => P(x1 + (x2 - x1) * f + nx, z1 + (z2 - z1) * f + nz, y);
+            quad(p(f0, y0), p(f1, y0), p(f1, y0 + 1.1), p(f0, y0 + 1.1), windowColor);
+          }
+        }
+      }
+      // The roof: two snowy slopes along the house, a little out over the walls, and the gables.
+      const over = 0.4;
+      const [e1, e2, e3, e4] = [at(-L - over, -Wd - over), at(L + over, -Wd - over), at(L + over, Wd + over), at(-L - over, Wd + over)];
+      const [r1, r2] = [at(-L - over, 0), at(L + over, 0)];
+      const drop = over * (ridge - eaves) / Wd;
+      quad(P(e1[0], e1[1], eaves - drop), P(e2[0], e2[1], eaves - drop), P(r2[0], r2[1], ridge), P(r1[0], r1[1], ridge), snow);
+      quad(P(e3[0], e3[1], eaves - drop), P(e4[0], e4[1], eaves - drop), P(r1[0], r1[1], ridge), P(r2[0], r2[1], ridge), snow);
+      const [g1, g2] = [at(-L, 0), at(L, 0)];
+      tri(P(corners[0][0], corners[0][1], eaves), P(corners[3][0], corners[3][1], eaves), P(g1[0], g1[1], ridge), paint);
+      tri(P(corners[1][0], corners[1][1], eaves), P(corners[2][0], corners[2][1], eaves), P(g2[0], g2[1], ridge), paint);
+    } else {
+      // A larger building: its pixels raised, with a flat snowy roof.
+      const set = new Set(b.pixels);
+      let low = Infinity;
+      for (const i of b.pixels) low = Math.min(low, heightAt(i % width, Math.floor(i / width)));
+      const top = low + 7 + random() * 4;
+      const paint = random() < 0.5 ? [0.72, 0.7, 0.66] : [0.6, 0.5, 0.42];
+      const base = low - 0.5;
+      for (const i of b.pixels) {
+        const px = i % width;
+        const py = (i - px) / width;
+        const x0 = px * m;
+        const z0 = py * m;
+        const x1 = x0 + m;
+        const z1 = z0 + m;
+        quad([x0, top, z0], [x1, top, z0], [x1, top, z1], [x0, top, z1], snow);
+        const side = (a, c) => {
+          // Storeys of 3 m: wall, a row of windows, wall.
+          const cuts = [base];
+          for (let y = low; y < top - 1; y += 3) cuts.push(y + 1.1, y + 2.1);
+          cuts.push(top);
+          for (let k = 0; k + 1 < cuts.length; k++) {
+            const y0 = cuts[k];
+            const y1 = Math.min(top, cuts[k + 1]);
+            if (y1 <= y0) continue;
+            quad([a[0], y0, a[1]], [c[0], y0, c[1]], [c[0], y1, c[1]], [a[0], y1, a[1]], k % 2 === 1 ? windowColor : paint);
+          }
+        };
+        if (!set.has(i - width)) side([x0, z0], [x1, z0]);
+        if (!set.has(i + width)) side([x1, z1], [x0, z1]);
+        if (px === 0 || !set.has(i - 1)) side([x0, z1], [x0, z0]);
+        if (px === width - 1 || !set.has(i + 1)) side([x1, z0], [x1, z1]);
+      }
+    }
+  }
+  const group = new THREE.Group();
+  if (positions.length === 0) return group;
+  const geometry = keep(new THREE.BufferGeometry());
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  group.add(new THREE.Mesh(geometry, keep(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }))));
+  return group;
+}
+
+/** The power lines: wooden poles with a cross-arm at the map's ticks, and three wires sagging between them. */
+function powerLines(lines, heightAt, m, keep) {
+  const group = new THREE.Group();
+  if (lines.length === 0) return group;
+  const poles = [];
+  const wires = [];
+  const POLE = 10;
+  for (const line of lines) {
+    const dx = line.x2 - line.x1;
+    const dy = line.y2 - line.y1;
+    const length = Math.hypot(dx, dy);
+    const ax = -dy / length;
+    const ay = dx / length;
+    const tops = [];
+    for (const t of line.pylons) {
+      const x = line.x1 + dx * t;
+      const y = line.y1 + dy * t;
+      const g = heightAt(x, y);
+      const pole = new THREE.CylinderGeometry(0.13, 0.17, POLE, 6).toNonIndexed();
+      pole.translate(x * m, g + POLE / 2 - 0.3, y * m);
+      const arm = new THREE.BoxGeometry(3.4, 0.16, 0.16).toNonIndexed();
+      arm.rotateY(-Math.atan2(ay, ax));
+      arm.translate(x * m, g + POLE - 0.8, y * m);
+      poles.push(pole, arm);
+      tops.push([-1.5, 0, 1.5].map((s) => [x * m + ax * s, g + POLE - 0.7, y * m + ay * s]));
+    }
+    for (let k = 1; k < tops.length; k++) {
+      for (let w = 0; w < 3; w++) {
+        const a = tops[k - 1][w];
+        const b = tops[k][w];
+        const sag = Math.hypot(b[0] - a[0], b[2] - a[2]) * 0.025;
+        const steps = 10;
+        for (let s = 0; s < steps; s++) {
+          for (const f of [s / steps, (s + 1) / steps]) {
+            wires.push(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f - sag * 4 * f * (1 - f), a[2] + (b[2] - a[2]) * f);
+          }
+        }
+      }
+    }
+  }
+  const wood = [0.38, 0.3, 0.24];
+  for (const p of poles) {
+    const n = p.attributes.position.count;
+    const c = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.set(wood, i * 3);
+    p.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  }
+  const merged = keep(mergeGeometries(poles));
+  merged.computeVertexNormals();
+  for (const p of poles) p.dispose();
+  group.add(new THREE.Mesh(merged, keep(new THREE.MeshLambertMaterial({ vertexColors: true }))));
+  const wireGeometry = keep(new THREE.BufferGeometry());
+  wireGeometry.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3));
+  group.add(new THREE.LineSegments(wireGeometry, keep(new THREE.LineBasicMaterial({ color: 0x2a2d33 }))));
   return group;
 }
 
