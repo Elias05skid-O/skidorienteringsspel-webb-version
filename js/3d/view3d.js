@@ -23,7 +23,7 @@ const HOLDER_UP = { y: -0.1, z: -0.5, tilt: -0.08, size: 0.5 };
 /** The eyes turn after the way skied this smoothly (seconds), so they look straight along the trail. */
 const TURN_SECONDS = 0.12;
 /** The holder goes up or down in about this many seconds. */
-const HOLDER_SECONDS = 0.15;
+const HOLDER_SECONDS = 0.07;
 
 export class FirstPersonView {
   constructor(race) {
