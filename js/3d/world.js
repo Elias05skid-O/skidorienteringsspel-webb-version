@@ -12,10 +12,10 @@ const LAKE_DROP = 0.4;
 /** A lake has at least this many pixels well inside it (as in water.js): not a stream or a marsh dash. */
 const LAKE_INNER = 6;
 /** The width (m) of the trails: wide and narrow. */
-const WIDE_METERS = 4;
-const NARROW_METERS = 1.6;
+const WIDE_METERS = 5;
+const NARROW_METERS = 1.3;
 /** Trees keep this far (m) from a trail's side. */
-const TREE_TRAIL_ROOM = 1.5;
+const TREE_TRAIL_ROOM = 2.5;
 /** On maps larger than this (m²) the forest is thinned, so the trees stay as many as on a sprint map. */
 const FULL_FOREST_AREA = 1.6e6;
 /** The trees are in squares of this size (m), so those out of sight are not drawn. */
@@ -299,27 +299,78 @@ function groundImage(ground, lakes, trailTypes, width, height, profile) {
   return texture;
 }
 
-/** A trail's look: a groomed track, as stripes along it (u across, v along). */
-function trailTexture(wide) {
+/**
+ * A wide trail's look, u across and v along: packed snow with tracks from the machine, as a ploughed forest road,
+ * and loose white snow on the banks at the sides (u < 0.16 and u > 0.84).
+ */
+function wideTexture() {
   const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 256;
+  canvas.width = 256;
+  canvas.height = 512;
   const g = canvas.getContext('2d');
-  g.fillStyle = wide ? '#eef2f6' : '#e8edf3';
-  g.fillRect(0, 0, 64, 256);
-  // Corduroy: thin lines along the trail.
-  for (let x = 0; x < 64; x += wide ? 3 : 4) {
-    g.fillStyle = `rgba(150, 165, 185, ${0.18 + Math.random() * 0.12})`;
-    g.fillRect(x, 0, 1, 256);
+  g.fillStyle = '#dfe5ec';
+  g.fillRect(0, 0, 256, 512);
+  // Blotches of harder and softer snow.
+  for (let k = 0; k < 900; k++) {
+    const shade = 200 + Math.random() * 40;
+    g.fillStyle = `rgba(${shade - 8}, ${shade}, ${shade + 12}, 0.25)`;
+    g.beginPath();
+    g.ellipse(40 + Math.random() * 176, Math.random() * 512, 2 + Math.random() * 7, 4 + Math.random() * 18, 0, 0, Math.PI * 2);
+    g.fill();
   }
-  // Light edges, where the snow is softer.
-  const edge = g.createLinearGradient(0, 0, 64, 0);
-  edge.addColorStop(0, 'rgba(255,255,255,0.8)');
-  edge.addColorStop(0.12, 'rgba(255,255,255,0)');
-  edge.addColorStop(0.88, 'rgba(255,255,255,0)');
-  edge.addColorStop(1, 'rgba(255,255,255,0.8)');
+  // Two pairs of tracks from the machine, a little wavy.
+  for (const x0 of [78, 102, 154, 178]) {
+    g.strokeStyle = 'rgba(150, 162, 180, 0.35)';
+    g.lineWidth = 5;
+    g.beginPath();
+    for (let y = 0; y <= 512; y += 16) {
+      const x = x0 + Math.sin(y / 512 * Math.PI * 2) * 3;
+      if (y === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  // The banks: white, loose snow.
+  const bank = g.createLinearGradient(0, 0, 256, 0);
+  bank.addColorStop(0, '#fbfcfe');
+  bank.addColorStop(0.14, '#f6f8fb');
+  bank.addColorStop(0.2, 'rgba(240, 244, 248, 0)');
+  bank.addColorStop(0.8, 'rgba(240, 244, 248, 0)');
+  bank.addColorStop(0.86, '#f6f8fb');
+  bank.addColorStop(1, '#fbfcfe');
+  g.fillStyle = bank;
+  g.fillRect(0, 0, 256, 512);
+  return repeatingTexture(canvas);
+}
+
+/** A narrow trail's look: soft, trodden snow, the snowmobile's and the skis' marks uneven in it. */
+function narrowTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 512;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#e9eef4';
+  g.fillRect(0, 0, 128, 512);
+  for (let k = 0; k < 700; k++) {
+    const x = 20 + Math.random() * 88;
+    const y = Math.random() * 512;
+    const shade = 195 + Math.random() * 45;
+    g.fillStyle = `rgba(${shade - 10}, ${shade}, ${shade + 14}, ${0.2 + Math.random() * 0.25})`;
+    g.beginPath();
+    g.ellipse(x, y, 2 + Math.random() * 5, 3 + Math.random() * 9, (Math.random() - 0.5) * 0.8, 0, Math.PI * 2);
+    g.fill();
+  }
+  // Soft white edges.
+  const edge = g.createLinearGradient(0, 0, 128, 0);
+  edge.addColorStop(0, '#f8fafc');
+  edge.addColorStop(0.18, 'rgba(248, 250, 252, 0)');
+  edge.addColorStop(0.82, 'rgba(248, 250, 252, 0)');
+  edge.addColorStop(1, '#f8fafc');
   g.fillStyle = edge;
-  g.fillRect(0, 0, 64, 256);
+  g.fillRect(0, 0, 128, 512);
+  return repeatingTexture(canvas);
+}
+
+function repeatingTexture(canvas) {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapT = THREE.RepeatWrapping;
@@ -327,37 +378,76 @@ function trailTexture(wide) {
   return texture;
 }
 
-/** The trails: bands along the trail network's edges, on the ground, wide or narrow as the map has them. */
+/**
+ * The cross-sections of the trails: [meters to the side, meters up, u of the texture]. A wide trail is a ploughed
+ * road with banks of snow at its sides; a narrow trail a soft track a little sunk in the snow.
+ */
+const WIDE_SECTION = [
+  [-WIDE_METERS / 2 - 1.5, -0.1, 0], [-WIDE_METERS / 2 - 0.7, 0.4, 0.06], [-WIDE_METERS / 2 - 0.15, 0.12, 0.15],
+  [-WIDE_METERS / 2, 0.04, 0.2], [-WIDE_METERS / 4, 0.06, 0.35], [0, 0.07, 0.5], [WIDE_METERS / 4, 0.06, 0.65],
+  [WIDE_METERS / 2, 0.04, 0.8], [WIDE_METERS / 2 + 0.15, 0.12, 0.85], [WIDE_METERS / 2 + 0.7, 0.4, 0.94],
+  [WIDE_METERS / 2 + 1.5, -0.1, 1],
+];
+const NARROW_SECTION = [
+  [-NARROW_METERS / 2 - 0.35, 0.02, 0], [-NARROW_METERS / 2, 0.12, 0.18], [-NARROW_METERS / 4, 0.04, 0.35],
+  [0, 0.06, 0.5], [NARROW_METERS / 4, 0.04, 0.65], [NARROW_METERS / 2, 0.12, 0.82], [NARROW_METERS / 2 + 0.35, 0.02, 1],
+];
+/** The banks of a wide trail come down to nothing this near (m) a junction or an end, so one can get through. */
+const BANK_FADE_METERS = 9;
+
+/** A smooth, uneven wobble along a trail: from -1 to 1, changing over a few meters. */
+function wobble(along, seed) {
+  return (Math.sin(along * 0.9 + seed) * 0.5 + Math.sin(along * 2.3 + seed * 1.7) * 0.3
+    + Math.sin(along * 5.1 + seed * 2.9) * 0.2);
+}
+
+/** The trails: along the trail network's edges, wide or narrow as the map has them, each with its cross-section. */
 function trailMeshes(course, heightAt, m, keep) {
   const parts = { wide: { positions: [], uvs: [], index: [] }, narrow: { positions: [], uvs: [], index: [] } };
-  for (const edge of course.graph.edges) {
-    if (edge.points.length < 2) continue;
+  course.graph.edges.forEach((edge, number) => {
+    if (edge.points.length < 2) return;
     const pts = smoothLine(edge.points);
     const mid = pts[Math.floor(pts.length / 2)];
     const wide = course.trailAt(mid.x, mid.y).key === 'wide';
     const part = wide ? parts.wide : parts.narrow;
-    const half = (wide ? WIDE_METERS : NARROW_METERS) / 2 / m;
+    const section = wide ? WIDE_SECTION : NARROW_SECTION;
     const first = part.positions.length / 3;
-    let along = 0;
+    const alongs = [0];
+    for (let k = 1; k < pts.length; k++) alongs.push(alongs[k - 1] + Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y) * m);
+    const total = alongs[alongs.length - 1];
+    const seed = number * 7.13;
     for (let k = 0; k < pts.length; k++) {
       const a = pts[Math.max(0, k - 1)];
       const b = pts[Math.min(pts.length - 1, k + 1)];
       const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
       const nx = -(b.y - a.y) / length;
       const ny = (b.x - a.x) / length;
-      if (k > 0) along += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y) * m;
-      for (const side of [-1, 1]) {
-        const x = pts[k].x + nx * half * side;
-        const y = pts[k].y + ny * half * side;
-        part.positions.push(x * m, heightAt(x, y) + 0.06, y * m);
-        part.uvs.push(side < 0 ? 0 : 1, along / 4);
+      const along = alongs[k];
+      const fromEnd = Math.min(along, total - along);
+      // Wide: the banks shrink near the ends. Narrow: wider and narrower, and up and down, unevenly.
+      const bank = wide ? Math.max(0, Math.min(1, fromEnd / BANK_FADE_METERS - 0.25)) : 1;
+      const spread = wide ? 1 : 1 + 0.22 * wobble(along, seed);
+      const bump = wide ? 0 : 0.05 * wobble(along * 1.6, seed + 3);
+      const shift = wide ? 0 : 0.12 * wobble(along * 0.7, seed + 9);
+      for (const [side, up, u] of section) {
+        const isBank = wide && Math.abs(side) > WIDE_METERS / 2 + 0.1;
+        const meters = side * spread + shift;
+        const x = pts[k].x + nx * meters / m;
+        const y = pts[k].y + ny * meters / m;
+        const lift = isBank ? 0.04 + (up - 0.04) * bank : up + bump * (1 - Math.abs(side) / NARROW_METERS);
+        part.positions.push(x * m, heightAt(x, y) + lift, y * m);
+        part.uvs.push(u, along / (wide ? 6 : 3));
       }
       if (k > 0) {
-        const a0 = first + (k - 1) * 2;
-        part.index.push(a0, a0 + 1, a0 + 2, a0 + 1, a0 + 3, a0 + 2);
+        const n = section.length;
+        const row = first + (k - 1) * n;
+        for (let j = 0; j < n - 1; j++) {
+          const p = row + j;
+          part.index.push(p, p + n, p + 1, p + 1, p + n, p + n + 1);
+        }
       }
     }
-  }
+  });
   const group = new THREE.Group();
   for (const [kind, part] of Object.entries(parts)) {
     if (part.index.length === 0) continue;
@@ -366,8 +456,10 @@ function trailMeshes(course, heightAt, m, keep) {
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(part.uvs, 2));
     geometry.setIndex(part.index);
     geometry.computeVertexNormals();
-    const material = keep(new THREE.MeshLambertMaterial({ map: keep(trailTexture(kind === 'wide')),
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }));
+    const material = keep(new THREE.MeshLambertMaterial({ map: keep(kind === 'wide' ? wideTexture() : narrowTexture()),
+      // Where trails meet, the wide one is drawn over the narrow one.
+      polygonOffset: true, polygonOffsetFactor: kind === 'wide' ? -3 : -2, polygonOffsetUnits: kind === 'wide' ? -3 : -2,
+      side: THREE.DoubleSide }));
     group.add(new THREE.Mesh(geometry, material));
   }
   return group;

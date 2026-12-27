@@ -1,4 +1,4 @@
-// What the skier sees of themself: the skis, the poles and the arms, moving as one skis. On a wide trail one
+// What the skier sees of themself: the skis, the poles and the arms (the game's own design), moving as one skis. On a wide trail one
 // skates and double poles (V2), on a narrow trail double poles, off the trails walks with a diagonal stride, fast
 // downhill tucks, and standing still holds the poles. Drawn in the eyes' own space (as games draw a player's
 // hands), a little nearer than true, so the ski tips show above the map holder.
@@ -29,7 +29,7 @@ export class SkierRig {
     const top = keep(new THREE.MeshLambertMaterial({ map: keep(skiTexture()) }));
     // The box's sides: +x, -x, +y (top), -y, +z, -z.
     const materials = [black, black, top, black, black, black];
-    const bindingMaterial = keep(new THREE.MeshLambertMaterial({ color: 0xd8222a }));
+    const bindingMaterial = keep(new THREE.MeshLambertMaterial({ color: 0x19e3d1 }));
     const bindingGeometry = keep(new THREE.BoxGeometry(0.06, 0.02, 0.2));
     bindingGeometry.translate(0, 0.02, -0.2);
     this.skis = [-1, 1].map((side) => {
@@ -48,7 +48,7 @@ export class SkierRig {
     const gripGeometry = keep(new THREE.CylinderGeometry(0.02, 0.017, 0.16, 10));
     gripGeometry.translate(0, -0.02, 0);
     const gripMaterial = keep(new THREE.MeshLambertMaterial({ color: 0x1a1a1a }));
-    const strapMaterial = keep(new THREE.MeshLambertMaterial({ color: 0xd8222a }));
+    const strapMaterial = keep(new THREE.MeshLambertMaterial({ color: 0xb03cff }));
     const strapGeometry = keep(new THREE.TorusGeometry(0.035, 0.008, 6, 12));
     const basketGeometry = keep(new THREE.ConeGeometry(0.035, 0.03, 3));
     const gloveGeometry = keep(new THREE.SphereGeometry(0.055, 12, 8));
@@ -238,33 +238,40 @@ function skiShape() {
   return g;
 }
 
-/** The ski's top: black, with white letters and red and white stripes, as racing skis from Fischer. */
+/** The ski's top: black, with a stripe from turquoise to purple and SKI-O in white, the game's own design. */
 function skiTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 1024;
   const g = canvas.getContext('2d');
-  g.fillStyle = '#141619';
+  g.fillStyle = '#101317';
   g.fillRect(0, 0, 64, 1024);
-  g.fillStyle = '#d8222a';
-  g.fillRect(0, 0, 64, 70);
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 70, 64, 6);
-  g.fillRect(26, 76, 12, 948);
-  g.fillStyle = '#d8222a';
-  g.fillRect(30, 76, 4, 948);
-  // The name along the ski, from tip to tail, twice.
+  // The tip (the canvas's top is the tip): turquoise, going over to purple along the ski.
+  const stripe = g.createLinearGradient(0, 0, 0, 1024);
+  stripe.addColorStop(0, '#19e3d1');
+  stripe.addColorStop(0.5, '#3b7bff');
+  stripe.addColorStop(1, '#b03cff');
+  g.fillStyle = stripe;
+  g.fillRect(0, 0, 64, 60);
+  g.fillRect(8, 60, 6, 964);
+  g.fillRect(50, 60, 6, 964);
+  // Chevrons near the tip.
+  g.strokeStyle = '#19e3d1';
+  g.lineWidth = 5;
+  for (const y of [110, 140, 170]) {
+    g.beginPath();
+    g.moveTo(14, y + 14);
+    g.lineTo(32, y);
+    g.lineTo(50, y + 14);
+    g.stroke();
+  }
   g.save();
   g.translate(32, 0);
   g.rotate(Math.PI / 2);
-  g.font = 'bold 30px system-ui, sans-serif';
+  g.font = 'bold 32px system-ui, sans-serif';
   g.textBaseline = 'middle';
-  for (const at of [150, 600]) {
-    g.fillStyle = '#141619';
-    g.fillRect(at - 8, -18, 250, 36);
-    g.fillStyle = '#ffffff';
-    g.fillText('FISCHER', at, 1);
-  }
+  g.fillStyle = '#ffffff';
+  for (const at of [260, 640]) g.fillText('SKI-O', at, 1);
   g.restore();
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -272,27 +279,23 @@ function skiTexture() {
   return texture;
 }
 
-/** The pole's shaft: black carbon with red rings and letters, as racing poles from KV+. */
+/** The pole's shaft: white, with a turquoise and purple band at the top, to go with the skis. */
 function poleTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 512;
   const g = canvas.getContext('2d');
-  g.fillStyle = '#121212';
+  g.fillStyle = '#eef1f5';
   g.fillRect(0, 0, 64, 512);
-  // Thin carbon lines.
-  g.fillStyle = 'rgba(255,255,255,0.06)';
-  for (let y = 0; y < 512; y += 6) g.fillRect(0, y, 64, 2);
-  // At the top (v = 1 is the top of the cylinder: the canvas's top).
-  g.fillStyle = '#e02028';
-  g.fillRect(0, 30, 64, 70);
-  g.fillStyle = '#ffffff';
-  g.font = 'bold 34px system-ui, sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  for (const x of [16, 48]) g.fillText('KV+', x, 66);
-  g.fillStyle = '#e02028';
-  g.fillRect(0, 140, 64, 6);
+  // At the top (the canvas's top is the top of the pole).
+  const band = g.createLinearGradient(0, 30, 0, 130);
+  band.addColorStop(0, '#19e3d1');
+  band.addColorStop(1, '#b03cff');
+  g.fillStyle = band;
+  g.fillRect(0, 30, 64, 100);
+  g.fillStyle = '#101317';
+  g.fillRect(0, 130, 64, 8);
+  g.fillRect(0, 470, 64, 42);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
