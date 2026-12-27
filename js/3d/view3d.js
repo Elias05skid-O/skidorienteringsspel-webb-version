@@ -16,10 +16,12 @@ const BOB_RATE = 1.1;
 /** The height of the eyes follows the ground this smoothly (seconds). */
 const HEIGHT_SECONDS = 0.25;
 /** The map holder's picture has this many pixels each way. */
-const HOLDER_PIXELS = 768;
+const HOLDER_PIXELS = 1024;
 /** The map holder, as seen: low on the chest, or lifted up to read. */
-const HOLDER_DOWN = { y: -0.34, z: -0.5, tilt: -0.8, size: 0.2 };
-const HOLDER_UP = { y: -0.05, z: -0.5, tilt: -0.12, size: 0.3 };
+const HOLDER_DOWN = { y: -0.37, z: -0.5, tilt: -0.6, size: 0.3 };
+const HOLDER_UP = { y: -0.06, z: -0.5, tilt: -0.1, size: 0.36 };
+/** The eyes turn after the way skied this smoothly (seconds), so they look straight along the trail. */
+const TURN_SECONDS = 0.12;
 /** The holder goes up or down in about this many seconds. */
 const HOLDER_SECONDS = 0.15;
 
@@ -131,7 +133,11 @@ export class FirstPersonView {
     const race = this.race;
     const m = this.course.metersPerPixel;
     const p = race.skier.position;
-    const heading = race.lookHeading ?? race.skier.heading;
+    const look = race.lookHeading ?? race.skier.heading;
+    if (this.heading == null) this.heading = look;
+    const turn = Math.atan2(Math.sin(look - this.heading), Math.cos(look - this.heading));
+    this.heading += Math.abs(turn) > 1.2 ? turn : turn * (1 - Math.exp(-realSeconds / TURN_SECONDS));
+    const heading = this.heading;
     const ground = this.world.heightAt(p.x, p.y);
     const speedShare = Math.min(1, (race.skier.speedKmh || 0) / 25);
     this.bob += realSeconds * BOB_RATE * Math.PI * 2 * (speedShare > 0.05 ? 1 : 0);

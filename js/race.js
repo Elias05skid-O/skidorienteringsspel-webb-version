@@ -69,9 +69,9 @@ const STICK_DEAD_ZONE = 0.15;
 /** In 3D (first person): how fast the arrow keys turn, in radians per second. */
 const LOOK_TURN_SPEED = 1.5;
 /** In 3D: skiing a trail without turning, the eyes follow its bends this smoothly (seconds). */
-const LOOK_FOLLOW_SECONDS = 0.35;
+const LOOK_FOLLOW_SECONDS = 0.15;
 /** In 3D: the map holder shows this many meters across. */
-const HOLDER_METERS = 420;
+const HOLDER_METERS = 300;
 /** The touch screen's Fart: from effort 10 % at tempo 2× to effort 100 % at tempo 16×. */
 const TOUCH_MIN = 10;
 const TOUCH_SLOWEST_TEMPO = 2;
@@ -1180,7 +1180,9 @@ class Race {
         this.course.width, this.course.height);
       this.keepOutOfWater(at);
       if (go && turn === 0 && trail !== TrailType.NONE) {
-        const off = this.skier.heading - this.lookHeading;
+        // The way along the trail over the last metres (as the arrow on the map), not the heading of this frame,
+        // which the help to keep on the trail nudges this way and that.
+        const off = (this.shownHeading ?? this.skier.heading) - this.lookHeading;
         this.lookHeading += Math.atan2(Math.sin(off), Math.cos(off)) * (1 - Math.exp(-seconds / LOOK_FOLLOW_SECONDS));
       }
     }

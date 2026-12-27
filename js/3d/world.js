@@ -412,7 +412,8 @@ function treeGeometry(kind, keep) {
   };
   if (kind === 'pine') {
     trunk(0.8, 0.025);
-    const layers = [[0.55, 0.16, 0.2], [0.68, 0.14, 0.18], [0.8, 0.1, 0.16]];
+    // Slender, as the pines on the heaths round Arvidsjaur: a long bare trunk and a narrow crown.
+    const layers = [[0.58, 0.11, 0.18], [0.7, 0.095, 0.16], [0.82, 0.065, 0.15]];
     for (const [y, r, h] of layers) {
       const crown = new THREE.ConeGeometry(r, h, 6, 1);
       crown.translate(0, y + h / 2, 0);
