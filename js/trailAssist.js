@@ -6,7 +6,7 @@ import { Edge } from './trailGraph.js';
 /** How near a trail the skier must be for the help, in meters. */
 const CAPTURE_METERS = 7;
 /** Steering at most this far from the trail's direction starts following it, in degrees … */
-const START_DEGREES = 40;
+const START_DEGREES = 38;
 /** … and while following, this far keeps following (so a slight wobble does not drop the trail). */
 const KEEP_DEGREES = 60;
 /** The trail's direction is judged over this far ahead, in meters: long enough that the small steps of the
@@ -26,7 +26,13 @@ const AIM_DEGREES = 60;
  * direction, and pulls back to the middle a bit harder. Steering clearly off still leaves the trail, so one can
  * cut corners from them. The narrow trails keep the help above.
  */
-const WIDE = { captureMeters: 10, startDegrees: 52, keepDegrees: 72, pull: 0.85 };
+const WIDE = { captureMeters: 10, startDegrees: 42, keepDegrees: 72, pull: 0.85 };
+/**
+ * Steering a new way (a new key, the stick turned this far, in degrees) while following a trail is judged as
+ * starting again (START_DEGREES): so a diagonal key, 45° off the trail, always cuts out from it, also a wide one.
+ * The wider KEEP_DEGREES hold only while the same way is held, so the trail may bend under the skier.
+ */
+const NEW_WAY_DEGREES = 15;
 /** A share of the points along a stretch that must be on wide trail for it to count as wide. */
 const WIDE_SHARE = 0.6;
 
@@ -103,8 +109,11 @@ export class TrailAssist {
       this.following = false;
       return { x: dirX, y: dirY };
     }
-    const limit = Math.cos((this.following ? KEEP_DEGREES : START_DEGREES) * DEG);
-    const wideLimit = Math.cos((this.following ? WIDE.keepDegrees : WIDE.startDegrees) * DEG);
+    const sameWay = this.following && this.steered
+      && dirX * this.steered.x + dirY * this.steered.y >= Math.cos(NEW_WAY_DEGREES * DEG);
+    this.steered = { x: dirX, y: dirY };
+    const limit = Math.cos((sameWay ? KEEP_DEGREES : START_DEGREES) * DEG);
+    const wideLimit = Math.cos((sameWay ? WIDE.keepDegrees : WIDE.startDegrees) * DEG);
     let best = null;
     for (const [e, i] of this.nearby(at)) {
       const edge = this.lines[e];
