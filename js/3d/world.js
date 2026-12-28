@@ -798,8 +798,8 @@ function trailMeshes(course, heightAt, m, keep, bumps) {
 /** A bumpy trail has a point every this many meters along it, so its bumps show. */
 const BUMP_STEP = 0.4;
 /** How high the bumps are (m, up or down): a snowmobile track, a narrow trail. */
-const SCOOTER_BUMPS = 0.17;
-const NARROW_BUMPS = 0.1;
+const SCOOTER_BUMPS = 0.2;
+const NARROW_BUMPS = 0.12;
 
 /**
  * The bumps of the soft trails, different each time the world is made: each trail gets its own waves (lengths,
@@ -817,27 +817,31 @@ function trailBumps(course, m) {
     }
     return kind;
   });
+  // Long, rolling swells like waves on water, not stones: one wave across the whole track (a swell 3-6 m long
+  // and a slower one 7-12 m), and a slow lean from side to side, so one rocks gently. Each trail its own.
   const waves = edges.map(() => {
     const r = () => Math.random();
     return {
-      height: 0.7 + r() * 0.6,
-      left: [[1.5 + r() * 1.5, r() * 7], [3.5 + r() * 3, r() * 7], [0.9 + r() * 0.6, r() * 7]],
-      right: [[1.5 + r() * 1.5, r() * 7], [3.5 + r() * 3, r() * 7], [0.9 + r() * 0.6, r() * 7]],
+      height: 0.75 + r() * 0.5,
+      swell: [3 + r() * 3, r() * 7],
+      slow: [7 + r() * 5, r() * 7],
+      lean: [9 + r() * 6, r() * 7],
     };
   });
-  const wave = (list, along) => Math.sin(along * Math.PI * 2 / list[0][0] + list[0][1]) * 0.55
-    + Math.sin(along * Math.PI * 2 / list[1][0] + list[1][1]) * 0.3
-    + Math.sin(along * Math.PI * 2 / list[2][0] + list[2][1]) * 0.15;
+  const sine = ([length, phase], along) => Math.sin(along * Math.PI * 2 / length + phase);
   const halfOf = (kind) => (kind === 'scooter' ? SCOOTER_METERS : NARROW_METERS) / 2;
   const lift = (number, along, side) => {
     const kind = kinds[number];
     if (kind === 'wide') return 0;
     const w = waves[number];
     const half = halfOf(kind);
-    const t = Math.max(0, Math.min(1, side / (2 * half) + 0.5));
-    const inner = Math.max(0, Math.min(1, (1 - Math.abs(side) / half) * 2.5));
+    const across = Math.max(-1, Math.min(1, side / half));
+    // Full in the middle, down to nothing at the edges in a soft curve.
+    const inner = Math.cos(across * Math.PI / 2) ** 2;
     const size = (kind === 'scooter' ? SCOOTER_BUMPS : NARROW_BUMPS) * w.height;
-    return size * inner * (wave(w.left, along) * (1 - t) + wave(w.right, along) * t);
+    const wave = sine(w.swell, along) * 0.65 + sine(w.slow, along) * 0.35 + sine(w.lean, along) * across * 0.35;
+    // Only up from the track, so the troughs never sink under the snow beside it.
+    return size * Math.min(1, inner * 1.6) * (wave + 1.05) * 0.55;
   };
   const none = { lift: 0, left: 0, right: 0, rough: 0 };
   const at = (x, y) => {
