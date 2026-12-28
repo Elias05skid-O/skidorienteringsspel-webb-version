@@ -213,6 +213,8 @@ export class Course {
     const read = READ_TRAIL_KINDS ? readTrailKinds(mapPixels(map, this.width, this.height), this.width, this.height,
       this.graph, this.metersPerPixel, trailTypes) : null;
     this.trailTypes = read ? read.types : trailTypes;
+    /** The trail picture as exported, before trailKinds.js put it right (for Dagens bana before then). */
+    this.exportedTrailTypes = trailTypes;
     /** For each edge of the network: 'wide', 'narrow', 'scooter', or null if not known. */
     this.trailKinds = read ? read.kinds : null;
     this.scooter = read ? read.scooter : null;

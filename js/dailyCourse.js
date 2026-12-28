@@ -260,6 +260,13 @@ export async function loadGenerated(id) {
     layout = makeLayout(base, p.kind, random(hash(id)));
   }
   const course = Object.create(base);
+  if (p.daily && Date.UTC(2026, 11, 28) / DAY_MS >= p.day) {
+    // Dagens bana up to 28 December 2026 keeps the trails as they were when it was skied (smalspår then often
+    // counted as bredspår), so its topplista stays fair; from 29 December the trails are read from the map.
+    course.trailTypes = base.exportedTrailTypes;
+    course.trailKinds = null;
+    course.scooter = null;
+  }
   course.id = id;
   course.name = generatedTitle(id);
   course.subtitle = `Ny bana på kartan från ${mapName(baseInfo)}`;
